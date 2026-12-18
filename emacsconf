@@ -1,0 +1,146 @@
+;; -*- lexical-binding: t; -*-
+
+;; Font and Theme
+(set-frame-font "FiraCode Nerd Font 24" nil t)
+(load-theme 'tango-dark t)
+
+;; Decluttering Graphics
+(add-to-list 'initial-frame-alist '(fullscreen . fullboth))
+(menu-bar-mode -1)
+(tool-bar-mode -1)
+(scroll-bar-mode -1)
+
+;; Miscellaneous built-ins
+(which-key-mode 1)
+
+;; Package management
+(require 'package)
+(package-initialize)
+
+(unless package-archive-contents
+  (package-refresh-contents))
+
+(require 'use-package)
+(setq use-package-always-ensure t)
+
+;; Vertico - the completion interface
+(use-package vertico
+  :init
+  (vertico-mode 1)
+  :custom
+  (vertico-count 15)
+  (vertico-cycle t))
+
+;; Orderless - a regex matching engine
+(use-package orderless
+  :custom
+  (completion-styles '(orderless basic))
+  (completion-category-defaults nil)
+  (completion-category-overrides
+   '((file (styles partial-completion)))))
+
+;; Marginalia - selection metadata
+(use-package marginalia
+  :init
+  (marginalia-mode 1))
+
+;; Consult - enhanced commands
+(use-package consult
+  :bind
+  (("C-x b"   . consult-buffer)
+   ("C-x 4 b" . consult-buffer-other-window)
+   ("M-y"     . consult-yank-pop)
+   ("M-g g"   . consult-goto-line)
+   ("M-g i"   . consult-imenu)
+   ("M-g o"   . consult-outline)
+   ("M-s l"   . consult-line)
+   ("M-s L"   . consult-line-multi)
+   ("M-s r"   . consult-ripgrep)
+   ("M-s f"   . consult-find)
+   ("M-s b"   . consult-buffer))
+  :config
+  (setq register-preview-function
+	#'consult-register-format)
+  (setq xref-show-xrefs-function
+	#'consult-xref
+	xref-show-definitions-function
+	#'consult-xref))
+
+;; Embark - context actions
+(use-package embark
+  :bind
+  (("C-."   . embark-act)
+   ("C-;"   . embark-dwim)
+   ("C-h B" . embark-bindings)))
+
+;; Embark-consult - embark actions with consult preview
+(use-package embark-consult
+  :hook
+  (embark-collect-mode . consult-preview-at-point-mode))
+
+;; Corfu - in buffer completion
+(use-package corfu
+  :custom
+  (corfu-cycle t)
+  (corfu-auto t)
+  (corfu-auto-delay 0.2)
+  (corfu-auto-prefix 2)
+  (corfu-count 12)
+  (corfu-preview-current nil)
+  (corfu-quit-no-match t)
+
+  :init
+  (global-corfu-mode 1)
+  (corfu-popupinfo-mode 1)
+  (corfu-history-mode 1))
+
+;; Cape - completion at point extensions
+(use-package cape
+  :bind
+  (("C-c p p" . completion-at-point)
+   ("C-c p d" . cape-dabbrev)
+   ("C-c p f" . cape-file)
+   ("C-c p k" . cape-keyword)
+   ("C-c p t" . cape-tex)
+   ("C-c p s" . cape-elisp-symbol))
+
+  :init
+  (add-hook 'completion-at-point-functions
+	    #'cape-dabbrev 90)
+  (add-hook 'completion-at-point-functions
+	    #'cape-file 95))
+
+;; Eglot - Language server interaction
+(use-package eglot
+  :ensure nil
+
+  :custom
+  (eglot-autoshutdown t)
+  (eglot-sync-connect nil)
+
+  :bind
+  (:map eglot-mode-map
+	("C-c l r" . eglot-rename)
+	("C-c l a" . eglot-code-actions)
+	("C-c l f" . eglot-format-buffer)
+	("C-c l o" . eglot-code-action-organize-imports)
+	("C-c l s" . eglot-shutdown)
+	("C-c l c" . eglot-reconnect)))
+
+;; Magit
+(use-package magit)
+
+(custom-set-variables
+ ;; custom-set-variables was added by Custom.
+ ;; If you edit it by hand, you could mess it up, so be careful.
+ ;; Your init file should contain only one such instance.
+ ;; If there is more than one, they won't work right.
+ '(package-selected-packages
+   '(cape consult corfu embark embark-consult magit marginalia orderless
+	  vertico)))
+(custom-set-faces
+ ;; custom-set-faces was added by Custom.
+ ;; If you edit it by hand, you could mess it up, so be careful.
+ ;; Your init file should contain only one such instance.
+ ;; If there is more than one, they won't work right.
+ )
