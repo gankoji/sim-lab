@@ -17,8 +17,6 @@ def integrate_step(f, df):
 def calc_tpp(t, tp):
     return -g/l*sin(t) - damp*tp
 
-def yp(t, y):
-    return [y[1], -g/l*sin(y[0]) - damp*y[1]]
 
 def main():
     sol = scipy.integrate.solve_ivp(yp, [0, 10], [t0, 0], rtol=1e-6)
