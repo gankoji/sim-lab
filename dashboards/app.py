@@ -1,0 +1,399 @@
+"""Interactive Streamlit + Plotly dashboard for sim-lab run archives.
+
+Reads scalar KPIs from $SIM_DATA_DIR/catalog.parquet and loads raw Zarr
+trajectories on demand.
+
+Launch from the repository root:
+    .venv/bin/python -m streamlit run dashboards/app.py
+"""
+
+import numpy as np
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+import streamlit as st
+
+from models.quaternions import quat_angle_error, quat_to_euler_zyx, quat_to_rotmat
+from sim.storage import get_data_dir, load_catalog, load_run
+
+
+st.set_page_config(page_title="sim-lab Explorer", layout="wide")
+
+
+@st.cache_data(show_spinner=False)
+def cached_catalog() -> pd.DataFrame:
+    return load_catalog()
+
+
+@st.cache_data(show_spinner=False)
+def cached_run(rel_path: str) -> dict:
+    return load_run(rel_path)
+
+
+def render_pareto_tab(df: pd.DataFrame) -> None:
+    """Tab 1: Interactive KPI Pareto scatter and catalog table."""
+    col_x, col_y, col_log = st.columns([2, 2, 1])
+    x_options = [c for c in ["nfev", "wall_time_ms", "n_ode_steps", "njev", "dt_ctrl"] if c in df.columns]
+    y_options = [
+        c for c in ["rmse_pos_m", "rmse_att_deg", "final_pos_err_m", "final_att_err_deg", "max_quat_norm_err"]
+        if c in df.columns
+    ]
+
+    x_col = col_x.selectbox("X-Axis (Cost)", x_options, index=0)
+    y_col = col_y.selectbox("Y-Axis (Error / KPI)", y_options, index=0)
+    log_scale = col_log.checkbox("Log axes", value=True)
+
+    plot_df = df.copy()
+    if log_scale:
+        # Exclude exact-zero rows (such as the baseline vs. itself) when using log axes
+        plot_df = plot_df[(plot_df[x_col] > 0) & (plot_df[y_col] > 0)]
+
+    if plot_df.empty:
+        st.info("No positive values to plot on log axes. Uncheck 'Log axes' or broaden filters.")
+    else:
+        plot_df["rtol_label"] = plot_df["rtol"].map(lambda v: f"rtol={v:.0e}")
+        fig = px.scatter(
+            plot_df,
+            x=x_col,
+            y=y_col,
+            color="solver",
+            symbol="category",
+            hover_name="run_id",
+            hover_data=["rtol_label", "wall_time_ms", "nfev", "njev", "n_ode_steps", "host_machine", "git_sha"],
+            log_x=log_scale,
+            log_y=log_scale,
+            title=f"{y_col} vs. {x_col}",
+            height=460,
+        )
+        fig.update_traces(marker=dict(size=11, opacity=0.88))
+        st.plotly_chart(fig, width="stretch")
+
+    display_cols = [
+        c for c in [
+            "run_id", "category", "solver", "rtol", "dt_ctrl",
+            "wall_time_ms", "nfev", "njev", "n_ode_steps",
+            "rmse_pos_m", "rmse_att_deg", "final_pos_err_m", "passed", "host_machine", "git_sha",
+        ]
+        if c in df.columns
+    ]
+    st.subheader("Indexed Runs")
+    st.dataframe(df[display_cols], width="stretch", hide_index=True)
+
+
+def render_timeseries_tab(selected_rows: pd.DataFrame) -> None:
+    """Tab 2: Multi-run trajectory, attitude, actuator ZOH, and delta-vs-reference overlays."""
+    if selected_rows.empty:
+        st.info("Select one or more runs in the sidebar to inspect trajectories.")
+        return
+
+    mode = st.radio(
+        "View mode",
+        ["States & ZOH Actuators", "Difference vs. Reference Run"],
+        horizontal=True,
+    )
+
+    loaded = {row["run_id"]: cached_run(row["rel_path"]) for _, row in selected_rows.iterrows()}
+
+    if mode == "Difference vs. Reference Run":
+        run_ids = list(loaded.keys())
+        ref_id = st.selectbox("Reference run", run_ids, index=0)
+        ref = loaded[ref_id]
+        t_ref = ref["time"]["t"]
+        x_ref = ref["raw"]["x"]
+
+        fig = make_subplots(
+            rows=1, cols=2,
+            subplot_titles=("Position Error ‖r(t) − r_ref(t)‖ (m)", "Attitude Error vs. Reference (deg)"),
+        )
+        for rid, data in loaded.items():
+            if rid == ref_id:
+                continue
+            t = data["time"]["t"]
+            x = data["raw"]["x"]
+            if len(t) != len(t_ref) or not np.allclose(t, t_ref):
+                st.warning(f"Skipping {rid}: time grid does not match {ref_id}.")
+                continue
+            pos_err = np.linalg.norm(x[:, 0:3] - x_ref[:, 0:3], axis=1)
+            att_err = np.array([
+                np.rad2deg(quat_angle_error(q, qr))
+                for q, qr in zip(x[:, 6:10], x_ref[:, 6:10])
+            ])
+            fig.add_trace(go.Scatter(x=t, y=pos_err, name=rid, legendgroup=rid), row=1, col=1)
+            fig.add_trace(go.Scatter(x=t, y=att_err, name=rid, legendgroup=rid, showlegend=False), row=1, col=2)
+
+        log_err = st.checkbox("Log error scale", value=True)
+        if log_err:
+            fig.update_yaxes(type="log")
+        fig.update_xaxes(title_text="Time (s)")
+        fig.update_layout(height=440)
+        st.plotly_chart(fig, width="stretch")
+        return
+
+    # Standard multi-panel state + ZOH actuator view
+    fig = make_subplots(
+        rows=2, cols=2,
+        subplot_titles=(
+            "Inertial Position r (m)",
+            "Attitude Euler ZYX (deg)",
+            "Body Thruster Force F_B (N, ZOH)",
+            "Body Torque τ_B (N·m, ZOH)",
+        ),
+    )
+
+    dash_styles = ["solid", "dash", "dot", "dashdot"]
+    axis_colors = {"x": "#1f77b4", "y": "#ff7f0e", "z": "#2ca02c"}
+    euler_labels = [("roll", "x"), ("pitch", "y"), ("yaw", "z")]
+
+    for idx, (rid, data) in enumerate(loaded.items()):
+        dash = dash_styles[idx % len(dash_styles)]
+        t = data["time"]["t"]
+        t_u = data["time"]["t_u"]
+        x = data["raw"]["x"]
+        f_act = data["raw"]["force_act"]
+        tau_act = data["raw"]["torque_act"]
+        eulers_deg = np.rad2deg(np.array([quat_to_euler_zyx(q) for q in x[:, 6:10]]))
+
+        for axis_i, axis_name in enumerate(("x", "y", "z")):
+            line_style = dict(color=axis_colors[axis_name], dash=dash)
+            fig.add_trace(
+                go.Scatter(
+                    x=t, y=x[:, axis_i],
+                    name=f"{rid} ({axis_name})",
+                    line=line_style,
+                    legendgroup=f"{rid}_{axis_name}",
+                ),
+                row=1, col=1,
+            )
+            e_name, c_key = euler_labels[axis_i]
+            fig.add_trace(
+                go.Scatter(
+                    x=t, y=eulers_deg[:, axis_i],
+                    name=f"{rid} ({e_name})",
+                    line=dict(color=axis_colors[c_key], dash=dash),
+                    showlegend=False,
+                ),
+                row=1, col=2,
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=t_u, y=f_act[:, axis_i],
+                    name=f"{rid} (F{axis_name})",
+                    line=dict(color=axis_colors[axis_name], dash=dash, shape="hv"),
+                    showlegend=False,
+                ),
+                row=2, col=1,
+            )
+            fig.add_trace(
+                go.Scatter(
+                    x=t_u, y=tau_act[:, axis_i],
+                    name=f"{rid} (τ{axis_name})",
+                    line=dict(color=axis_colors[axis_name], dash=dash, shape="hv"),
+                    showlegend=False,
+                ),
+                row=2, col=2,
+            )
+
+    fig.update_xaxes(title_text="Time (s)", row=2)
+    fig.update_layout(height=680, legend=dict(orientation="h", yanchor="bottom", y=-0.22))
+    st.plotly_chart(fig, width="stretch")
+
+
+def render_replay_3d_tab(selected_rows: pd.DataFrame) -> None:
+    """Tab 3: 3D trajectory viewport with scrubbed body-frame orientation triad."""
+    if selected_rows.empty:
+        st.info("Select at least one run in the sidebar to inspect 3D replay.")
+        return
+
+    run_ids = selected_rows["run_id"].tolist()
+    primary_id = st.selectbox("Primary replay run", run_ids, index=0)
+    primary_rel = selected_rows.loc[selected_rows["run_id"] == primary_id, "rel_path"].iloc[0]
+    data = cached_run(primary_rel)
+
+    t = data["time"]["t"]
+    x = data["raw"]["x"]
+    f_act = data["raw"]["force_act"]
+    tau_act = data["raw"]["torque_act"]
+    r_des = data["inputs"].get("r_des")
+
+    step_idx = st.slider(
+        "Time step",
+        min_value=0,
+        max_value=len(t) - 1,
+        value=0,
+        format=f"tick %d / {len(t) - 1}",
+    )
+
+    pos = x[step_idx, 0:3]
+    vel = x[step_idx, 3:6]
+    quat = x[step_idx, 6:10]
+    omega = x[step_idx, 10:13]
+    euler_deg = np.rad2deg(quat_to_euler_zyx(quat))
+    rot = quat_to_rotmat(quat)
+
+    # Scale body triad length cleanly to trajectory span
+    span = float(np.max(np.ptp(x[:, 0:3], axis=0)))
+    axis_len = max(0.8, 0.14 * span)
+
+    fig = go.Figure()
+
+    # Optional faint traces for other selected runs
+    for _, row in selected_rows.iterrows():
+        if row["run_id"] == primary_id:
+            continue
+        other_x = cached_run(row["rel_path"])["raw"]["x"]
+        fig.add_trace(go.Scatter3d(
+            x=other_x[:, 0], y=other_x[:, 1], z=other_x[:, 2],
+            mode="lines",
+            line=dict(width=2, dash="dot"),
+            opacity=0.45,
+            name=row["run_id"],
+        ))
+
+    # Full primary trajectory
+    fig.add_trace(go.Scatter3d(
+        x=x[:, 0], y=x[:, 1], z=x[:, 2],
+        mode="lines",
+        line=dict(color="#1f77b4", width=4),
+        name=f"{primary_id} path",
+    ))
+
+    # Start & target markers
+    fig.add_trace(go.Scatter3d(
+        x=[x[0, 0]], y=[x[0, 1]], z=[x[0, 2]],
+        mode="markers",
+        marker=dict(size=6, color="gray"),
+        name="Start r₀",
+    ))
+    if r_des is not None:
+        r_des_arr = np.asarray(r_des, dtype=float)
+        fig.add_trace(go.Scatter3d(
+            x=[r_des_arr[0]], y=[r_des_arr[1]], z=[r_des_arr[2]],
+            mode="markers",
+            marker=dict(size=7, color="gold", symbol="diamond"),
+            name="Target r_des",
+        ))
+
+    # Current spacecraft position
+    fig.add_trace(go.Scatter3d(
+        x=[pos[0]], y=[pos[1]], z=[pos[2]],
+        mode="markers",
+        marker=dict(size=8, color="white", line=dict(color="black", width=2)),
+        name=f"Vehicle (t={t[step_idx]:.2f} s)",
+    ))
+
+    # Body-frame orientation triad (+X red, +Y green, +Z blue)
+    for col_i, (label, color) in enumerate([("Body +X", "#e63946"), ("Body +Y", "#2a9d8f"), ("Body +Z", "#457b9d")]):
+        tip = pos + axis_len * rot[:, col_i]
+        fig.add_trace(go.Scatter3d(
+            x=[pos[0], tip[0]],
+            y=[pos[1], tip[1]],
+            z=[pos[2], tip[2]],
+            mode="lines",
+            line=dict(color=color, width=6),
+            name=label,
+        ))
+
+    fig.update_layout(
+        scene=dict(
+            xaxis_title="X (m)",
+            yaxis_title="Y (m)",
+            zaxis_title="Z (m)",
+            aspectmode="data",
+        ),
+        height=560,
+        margin=dict(l=0, r=0, t=30, b=0),
+    )
+
+    col_3d, col_info = st.columns([3, 1])
+    col_3d.plotly_chart(fig, width="stretch")
+
+    u_idx = min(step_idx, len(f_act) - 1)
+    with col_info:
+        st.markdown(f"### Live State (`t = {t[step_idx]:.2f} s`)")
+        st.code(
+            f"r (m)     = [{pos[0]:+6.2f}, {pos[1]:+6.2f}, {pos[2]:+6.2f}]\n"
+            f"v (m/s)   = [{vel[0]:+6.2f}, {vel[1]:+6.2f}, {vel[2]:+6.2f}]\n"
+            f"rpy (deg) = [{euler_deg[0]:+6.1f}, {euler_deg[1]:+6.1f}, {euler_deg[2]:+6.1f}]\n"
+            f"ω (rad/s) = [{omega[0]:+6.2f}, {omega[1]:+6.2f}, {omega[2]:+6.2f}]\n"
+            f"F_B (N)   = [{f_act[u_idx, 0]:+6.1f}, {f_act[u_idx, 1]:+6.1f}, {f_act[u_idx, 2]:+6.1f}]\n"
+            f"τ_B (N·m) = [{tau_act[u_idx, 0]:+6.2f}, {tau_act[u_idx, 1]:+6.2f}, {tau_act[u_idx, 2]:+6.2f}]",
+            language="text",
+        )
+        st.caption(f"Solver: `{data['meta'].get('solver')}` | `rtol={data['meta'].get('rtol'):.0e}`")
+
+
+def main() -> None:
+    st.title("sim-lab — 6-DOF Run Explorer")
+
+    with st.sidebar:
+        st.header("Archive & Filters")
+        st.caption(f"Data dir: `{get_data_dir()}`")
+        if st.button("Reload catalog"):
+            cached_catalog.clear()
+            cached_run.clear()
+
+        df = cached_catalog()
+        if df.empty:
+            st.warning("No runs found in catalog.parquet yet. Run `python3 -m experiments.sweep_6dof` first.")
+            return
+
+        categories = st.multiselect(
+            "Category",
+            options=sorted(df["category"].unique()),
+            default=sorted(df["category"].unique()),
+        )
+        sweeps = st.multiselect(
+            "Sweep ID",
+            options=sorted(df["sweep_id"].unique()),
+            default=sorted(df["sweep_id"].unique()),
+        )
+        solvers = st.multiselect(
+            "Solver",
+            options=sorted(df["solver"].unique()),
+            default=sorted(df["solver"].unique()),
+        )
+        machines = st.multiselect(
+            "Host Machine",
+            options=sorted(df["host_machine"].unique()),
+            default=sorted(df["host_machine"].unique()),
+        )
+
+        filtered = df[
+            df["category"].isin(categories)
+            & df["sweep_id"].isin(sweeps)
+            & df["solver"].isin(solvers)
+            & df["host_machine"].isin(machines)
+        ].reset_index(drop=True)
+
+        st.divider()
+        st.caption(f"Showing {len(filtered)} of {len(df)} runs")
+
+        all_ids = filtered["run_id"].tolist()
+        # Pick a sensible default set (baseline + one RK45 + one BDF if present)
+        default_ids = [
+            rid for rid in all_ids
+            if "baseline" in rid or "RK45_rtol1e-05" in rid or "BDF_rtol1e-03" in rid
+        ][:3]
+        if not default_ids:
+            default_ids = all_ids[:2]
+
+        selected_ids = st.multiselect("Runs for trajectory / 3D views", options=all_ids, default=default_ids)
+        selected_rows = filtered[filtered["run_id"].isin(selected_ids)]
+
+    tab_pareto, tab_ts, tab_3d = st.tabs([
+        "1. Pareto & KPI Catalog",
+        "2. Time-Series & Error Overlay",
+        "3. 3D Trajectory & Attitude Replay",
+    ])
+
+    with tab_pareto:
+        render_pareto_tab(filtered)
+    with tab_ts:
+        render_timeseries_tab(selected_rows)
+    with tab_3d:
+        render_replay_3d_tab(selected_rows)
+
+
+if __name__ == "__main__":
+    main()

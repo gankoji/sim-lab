@@ -14,16 +14,21 @@ sim-lab/
 │   └── model_vanderpol.py
 ├── control/                # Open-loop & closed-loop controllers (PD, PID, LQR, observers)
 │   └── controllers.py
-├── sim/                    # Simulation runners (hybrid ZOH + variable-step ODE)
-│   └── runner.py
+├── sim/                    # Simulation runners & Zarr/Parquet run archive
+│   ├── runner.py
+│   └── storage.py
 ├── experiments/            # Verification suites, integrator benchmarks, DoE harnesses
 │   ├── compare_integrators.py
+│   ├── sweep_6dof.py
 │   └── verify_6dof.py
-├── docs/                   # Guiding docs, architecture decisions, roadmap
+├── dashboards/             # Interactive browser UIs (Streamlit + Plotly)
+│   └── app.py
+├── docs/                   # Guiding docs, architecture decisions, roadmap & reports
 │   ├── ARCHITECTURE.md
-│   └── ROADMAP.md
+│   ├── ROADMAP.md
+│   └── reports/
+│       └── 6dof_solver_sweep.md
 ├── spectral/               # (Planned) Spectral, pseudospectral & weighted residual solvers
-├── dashboards/             # (Planned) Browser UIs (Streamlit / Plotly Dash / Trame)
 └── sim_archive/            # Data directory (Git-ignored; resolved via $SIM_DATA_DIR)
     ├── baselines/          # Immutable, versioned golden reference runs
     ├── runs/               # Ephemeral parameter sweeps (safe to prune)
