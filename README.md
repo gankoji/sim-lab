@@ -14,8 +14,9 @@ sim-lab/
 │   └── model_vanderpol.py
 ├── control/                # Open-loop & closed-loop controllers (PD, PID, LQR, observers)
 │   └── controllers.py
-├── sim/                    # Simulation runners & Zarr/Parquet run archive
+├── sim/                    # Simulation runners, scenario registry & Zarr/Parquet archive
 │   ├── runner.py
+│   ├── scenarios.py
 │   └── storage.py
 ├── experiments/            # Verification suites, integrator benchmarks, DoE harnesses
 │   ├── compare_integrators.py

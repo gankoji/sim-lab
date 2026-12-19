@@ -29,10 +29,10 @@ suspension with nonlinear bump stops, or planar 2-link arm with digital PID.
   - Include three views: Pareto front scatter (time/work vs. accuracy,
     filterable by `host.machine`, with per-KPI narrative/glossary),
     time-series/FFT overlay, and 2D/3D scrubbed replay.
-- [ ] **Phase 5: Swappable Scenario Registry (`sim/scenarios.py`)**
+- [x] **Phase 5: Swappable Scenario Registry (`sim/scenarios.py`)**
   - Decouple scenario setup (plant parameters, actuators, controller, initial
     state `x0`, setpoints, `t_end`, `dt_ctrl`, pass criteria) from sweep scripts
-    into a clean `Scenario` dataclass + named registry (e.g., `hover_slew`,
+    into a clean `Scenario` dataclass + named registry (`hover_slew`,
     `detumble_zero_g`, `dzhanibekov_tumble`, `saturated_recovery`).
   - Support CLI selection (`python3 -m experiments.sweep_6dof --scenario <name>`)
     and log `scenario` as a first-class column in `catalog.parquet` so the

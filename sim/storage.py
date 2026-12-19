@@ -106,6 +106,7 @@ def save_run(
     *,
     run_id: str,
     category: str = "runs",
+    scenario: str = "",
     sweep_id: str | None = None,
     inputs: dict[str, Any] | None = None,
     kpis: dict[str, Any] | None = None,
@@ -127,6 +128,7 @@ def save_run(
     timestamp_utc = datetime.now(timezone.utc).isoformat(timespec="seconds")
     git_sha = collect_git_sha()
     host = collect_host_info()
+    scenario_name = scenario or (extra_meta or {}).get("scenario", "")
 
     # Build Zarr hierarchy matching docs/ARCHITECTURE.md
     store = zarr.open_group(store_path, mode="w")
@@ -135,6 +137,7 @@ def save_run(
     meta_attrs: dict[str, Any] = {
         "run_id": run_id,
         "category": category,
+        "scenario": scenario_name,
         "sweep_id": sweep_id or "",
         "timestamp_utc": timestamp_utc,
         "git_sha": git_sha,
@@ -186,6 +189,7 @@ def save_run(
     row: dict[str, Any] = {
         "run_id": run_id,
         "category": category,
+        "scenario": scenario_name,
         "sweep_id": sweep_id or "",
         "rel_path": rel_path.as_posix(),
         "timestamp_utc": timestamp_utc,
@@ -203,6 +207,8 @@ def save_run(
     new_df = pd.DataFrame([row])
     if catalog_path.exists():
         existing_df = pd.read_parquet(catalog_path)
+        if "scenario" not in existing_df.columns:
+            existing_df["scenario"] = "hover_slew"
         # Replace if re-running same run_id in runs/; otherwise append
         existing_df = existing_df[existing_df["run_id"] != run_id]
         combined_df = pd.concat([existing_df, new_df], ignore_index=True)

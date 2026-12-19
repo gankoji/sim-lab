@@ -15,6 +15,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 
 from models.quaternions import quat_angle_error, quat_to_euler_zyx, quat_to_rotmat
+from sim.scenarios import SCENARIOS, get_scenario
 from sim.storage import get_data_dir, load_catalog, load_run
 
 
@@ -62,6 +63,10 @@ KPI_META: dict[str, dict[str, str]] = {
         "label": "Max Quaternion Norm Drift |‖q‖ − 1|",
         "help": "Peak unit-norm drift accumulated over a single ZOH segment prior to boundary renormalization.",
     },
+    "energy_drift_j": {
+        "label": "Max Energy Drift |E(t) − E(0)| (J)",
+        "help": "Maximum mechanical energy drift across the run. Conserved (~0 J) for unforced conservative scenarios like dzhanibekov_tumble.",
+    },
 }
 
 
@@ -103,13 +108,20 @@ def render_pareto_tab(df: pd.DataFrame) -> None:
 
     x_options = [c for c in ["nfev", "wall_time_ms", "n_ode_steps", "njev", "dt_ctrl"] if c in df.columns]
     y_options = [
-        c for c in ["rmse_pos_m", "rmse_att_deg", "final_pos_err_m", "final_att_err_deg", "max_quat_norm_err"]
+        c for c in [
+            "rmse_pos_m", "rmse_att_deg", "energy_drift_j",
+            "final_pos_err_m", "final_att_err_deg", "max_quat_norm_err",
+        ]
         if c in df.columns
     ]
 
+    default_y_idx = 0
+    if "rmse_pos_m" in y_options and (df["rmse_pos_m"].fillna(0) == 0).all() and "rmse_att_deg" in y_options:
+        default_y_idx = y_options.index("rmse_att_deg")
+
     col_x, col_y, col_log = st.columns([2, 2, 1])
     x_col = col_x.selectbox("X-Axis (Cost)", x_options, index=0, format_func=kpi_label)
-    y_col = col_y.selectbox("Y-Axis (Error / KPI)", y_options, index=0, format_func=kpi_label)
+    y_col = col_y.selectbox("Y-Axis (Error / KPI)", y_options, index=default_y_idx, format_func=kpi_label)
     log_scale = col_log.checkbox("Log axes", value=True)
 
     # Narrative captions explaining the two currently selected KPIs
@@ -124,21 +136,29 @@ def render_pareto_tab(df: pd.DataFrame) -> None:
         n_passed = int(eval_df["passed"].sum()) if "passed" in eval_df.columns else len(eval_df)
         m1.metric("Runs Passed", f"{n_passed} / {len(eval_df)}")
 
-        best_y = eval_df.loc[eval_df[y_col].idxmin()]
-        m2.metric(
-            f"Best {kpi_label(y_col).split(' (')[0]}",
-            _fmt_val(y_col, best_y[y_col]),
-            delta=f"{best_y['solver']} (rtol={best_y['rtol']:.0e})",
-            delta_color="off",
-        )
+        valid_y = eval_df.dropna(subset=[y_col])
+        if not valid_y.empty:
+            best_y = valid_y.loc[valid_y[y_col].idxmin()]
+            m2.metric(
+                f"Best {kpi_label(y_col).split(' (')[0]}",
+                _fmt_val(y_col, best_y[y_col]),
+                delta=f"{best_y['solver']} (rtol={best_y['rtol']:.0e})",
+                delta_color="off",
+            )
+        else:
+            m2.metric(f"Best {kpi_label(y_col).split(' (')[0]}", "N/A")
 
-        best_x = eval_df.loc[eval_df[x_col].idxmin()]
-        m3.metric(
-            f"Lowest {kpi_label(x_col).split(' (')[0]}",
-            _fmt_val(x_col, best_x[x_col]),
-            delta=f"{best_x['solver']} (rtol={best_x['rtol']:.0e})",
-            delta_color="off",
-        )
+        valid_x = eval_df.dropna(subset=[x_col])
+        if not valid_x.empty:
+            best_x = valid_x.loc[valid_x[x_col].idxmin()]
+            m3.metric(
+                f"Lowest {kpi_label(x_col).split(' (')[0]}",
+                _fmt_val(x_col, best_x[x_col]),
+                delta=f"{best_x['solver']} (rtol={best_x['rtol']:.0e})",
+                delta_color="off",
+            )
+        else:
+            m3.metric(f"Lowest {kpi_label(x_col).split(' (')[0]}", "N/A")
 
         fastest = eval_df.loc[eval_df["wall_time_ms"].idxmin()]
         m4.metric(
@@ -148,7 +168,7 @@ def render_pareto_tab(df: pd.DataFrame) -> None:
             delta_color="off",
         )
 
-    plot_df = df.copy()
+    plot_df = df.dropna(subset=[x_col, y_col]).copy()
     if log_scale:
         # Exclude exact-zero rows (such as the baseline vs. itself) when using log axes
         plot_df = plot_df[(plot_df[x_col] > 0) & (plot_df[y_col] > 0)]
@@ -157,14 +177,18 @@ def render_pareto_tab(df: pd.DataFrame) -> None:
         st.info("No positive values to plot on log axes. Uncheck 'Log axes' or broaden filters.")
     else:
         plot_df["rtol_label"] = plot_df["rtol"].map(lambda v: f"rtol={v:.0e}")
+        hover_cols = [
+            c for c in ["scenario", "rtol_label", "wall_time_ms", "nfev", "njev", "n_ode_steps", "host_machine", "git_sha"]
+            if c in plot_df.columns
+        ]
         fig = px.scatter(
             plot_df,
             x=x_col,
             y=y_col,
             color="solver",
-            symbol="category",
+            symbol="scenario" if "scenario" in plot_df.columns and plot_df["scenario"].nunique() > 1 else "category",
             hover_name="run_id",
-            hover_data=["rtol_label", "wall_time_ms", "nfev", "njev", "n_ode_steps", "host_machine", "git_sha"],
+            hover_data=hover_cols,
             labels={x_col: kpi_label(x_col), y_col: kpi_label(y_col)},
             log_x=log_scale,
             log_y=log_scale,
@@ -190,9 +214,10 @@ def render_pareto_tab(df: pd.DataFrame) -> None:
 
     display_cols = [
         c for c in [
-            "run_id", "category", "solver", "rtol", "dt_ctrl",
+            "run_id", "scenario", "category", "solver", "rtol", "dt_ctrl",
             "wall_time_ms", "nfev", "njev", "n_ode_steps",
-            "rmse_pos_m", "rmse_att_deg", "final_pos_err_m", "passed", "host_machine", "git_sha",
+            "rmse_pos_m", "rmse_att_deg", "energy_drift_j", "final_pos_err_m",
+            "passed", "host_machine", "git_sha",
         ]
         if c in df.columns
     ]
@@ -457,6 +482,22 @@ def main() -> None:
             st.warning("No runs found in catalog.parquet yet. Run `python3 -m experiments.sweep_6dof` first.")
             return
 
+        if "scenario" not in df.columns:
+            df = df.copy()
+            df["scenario"] = "hover_slew"
+        else:
+            df = df.copy()
+            df["scenario"] = df["scenario"].fillna("hover_slew").replace("", "hover_slew")
+
+        scenario_options = sorted(df["scenario"].unique())
+        scenarios = st.multiselect(
+            "Scenario",
+            options=scenario_options,
+            default=scenario_options[:1],
+        )
+        if len(scenarios) == 1 and scenarios[0] in SCENARIOS:
+            st.caption(get_scenario(scenarios[0]).description)
+
         categories = st.multiselect(
             "Category",
             options=sorted(df["category"].unique()),
@@ -464,8 +505,8 @@ def main() -> None:
         )
         sweeps = st.multiselect(
             "Sweep ID",
-            options=sorted(df["sweep_id"].unique()),
-            default=sorted(df["sweep_id"].unique()),
+            options=sorted(df[df["scenario"].isin(scenarios)]["sweep_id"].unique()),
+            default=sorted(df[df["scenario"].isin(scenarios)]["sweep_id"].unique()),
         )
         solvers = st.multiselect(
             "Solver",
@@ -479,7 +520,8 @@ def main() -> None:
         )
 
         filtered = df[
-            df["category"].isin(categories)
+            df["scenario"].isin(scenarios)
+            & df["category"].isin(categories)
             & df["sweep_id"].isin(sweeps)
             & df["solver"].isin(solvers)
             & df["host_machine"].isin(machines)
