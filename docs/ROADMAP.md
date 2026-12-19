@@ -1,44 +1,81 @@
 # Project Roadmap & Milestones
 
-## Track A: Multibody Simulation Lab (Main Project) Target system
+> **Current Sequencing:**
+> 1. **Track C** (Spectral, Pseudospectral & Weighted Residual Methods) — **Active next**
+> 2. **Track B** (Integrator Comparison & Controls Harness)
+> 3. **Track A Remainder & Sub-Tracks** (GPU batching, Multi-Vehicle Runner, Higher-Fidelity Environments, High-Fidelity Physical Plant & Sensors) — **Deferred until after Track B**
 
-options: Double/triple pendulum with joint friction & end-stops, quarter-car
-suspension with nonlinear bump stops, or planar 2-link arm with digital PID.
+## Track A: 6-DOF Flight & Multibody Simulation Lab (Main Project)
 
-- [ ] **Phase 1: First-Principles Core & Storage**
-  - Derive equations of motion symbolically with SymPy.
-  - Implement self-describing run outputs (HDF5/Parquet + `manifest.json` with
-    Git SHA and `host` block).
-  - Create baseline directory layout (`baselines/`, `runs/`, `catalog.parquet`).
-- [ ] **Phase 2: Automated Solver DoE Sweep**
-  - Generate tight-tolerance ground truth reference (`rtol=1e-11`, `atol=1e-13`,
-    Radau/DOP853).
-  - Run grid or Latin Hypercube sweep across explicit (`RK45`) vs. implicit
-    (`Radau`, `BDF`) integrators and log-spaced tolerances.
-  - Log wall-clock time, RHS evals, Jacobian factorizations, RMSE, max energy
-    drift $\Delta E / E_0$, and pass/fail stability flag.
-- [ ] **Phase 3: GPU Batch Acceleration Benchmark**
+Current primary plant: 6-DOF rigid-body space vehicle (additional candidate
+systems: double/triple pendulum with joint friction & end-stops, quarter-car
+suspension with nonlinear bump stops, planar 2-link arm with digital PID).
+
+- [x] **Phase 1: First-Principles Core & Storage**
+  - Implemented 13-state quaternion 6-DOF rigid-body dynamics (`models/rigid_body_6dof.py`),
+    instantaneous actuators (`models/actuators.py`), and baseline PD controller.
+  - Implemented self-describing run outputs (Zarr v3 + `catalog.parquet` with
+    Git SHA and `host` block) under `$SIM_DATA_DIR` (`baselines/`, `runs/`).
+  - *(Future option: derive multibody EOMs symbolically with SymPy.)*
+- [x] **Phase 2: Automated Solver DoE Sweep**
+  - Generated tight-tolerance golden baselines (`rtol=1e-11`, `atol=1e-13`, `DOP853`).
+  - Swept explicit (`RK23`, `RK45`, `DOP853`), implicit (`Radau`, `BDF`), and
+    hybrid (`LSODA`) solvers across log-spaced tolerances (`experiments/sweep_6dof.py`).
+  - Logged wall-clock time, `nfev`, `njev`, `nlu`, accepted ODE steps, RMSE,
+    energy drift, and pass/fail status.
+- [ ] **Phase 3: GPU Batch Acceleration Benchmark** *(Deferred until after Track B)*
   - Port ODE RHS to JAX + Diffrax.
-  - Use `jax.vmap` to sweep batch sizes $N = 1, 10, 100, 1000, 5000$ initial
+  - Use `jax.vmap` to sweep batch sizes `N = 1, 10, 100, 1000, 5000` initial
     conditions.
   - Plot CPU vs. GPU wall-clock time vs. batch size to identify the crossover
     point.
-- [ ] **Phase 4: Interactive Browser Dashboard**
-  - Build a Streamlit or Plotly Dash app reading `catalog.parquet` and opening
-    `.h5` / `.zarr` files on demand.
-  - Include three views: Pareto front scatter (time/work vs. accuracy,
-    filterable by `host.machine`, with per-KPI narrative/glossary),
-    time-series/FFT overlay, and 2D/3D scrubbed replay.
+- [x] **Phase 4: Interactive Browser Dashboard**
+  - Built Streamlit + Plotly app (`dashboards/app.py`) reading `catalog.parquet`
+    and loading `.zarr` archives on demand.
+  - Includes Pareto front scatter with per-KPI narratives/glossary, multi-run
+    time-series & error overlays, and 3D scrubbed trajectory/attitude replay.
 - [x] **Phase 5: Swappable Scenario Registry (`sim/scenarios.py`)**
-  - Decouple scenario setup (plant parameters, actuators, controller, initial
-    state `x0`, setpoints, `t_end`, `dt_ctrl`, pass criteria) from sweep scripts
-    into a clean `Scenario` dataclass + named registry (`hover_slew`,
-    `detumble_zero_g`, `dzhanibekov_tumble`, `saturated_recovery`).
-  - Support CLI selection (`python3 -m experiments.sweep_6dof --scenario <name>`)
-    and log `scenario` as a first-class column in `catalog.parquet` so the
-    dashboard can filter and compare across scenarios cleanly.
+  - Decoupled scenario setup (plant parameters, actuators, controller, initial
+    state `x0`, setpoints, `t_end`, `dt_ctrl`, pass criteria) into a `Scenario`
+    dataclass + named registry (`hover_slew`, `detumble_zero_g`,
+    `dzhanibekov_tumble`, `saturated_recovery`).
+  - Added `--scenario` CLI selection, top-level `scenario` column in
+    `catalog.parquet`, and scenario sidebar filtering in the dashboard.
   - Optional later step: load scenario overrides from declarative YAML/TOML
     files or launch scenarios directly from the dashboard sidebar.
+
+### Track A Planned Sub-Tracks *(Deferred until after Track B)*
+
+- [ ] **Sub-Track A1: Multi-Vehicle Simulation Runner**
+  - Extend `sim/runner.py` (and the Track B multi-clock scheduler) to simulate
+    multiple vehicles simultaneously within a shared simulation loop and archive
+    schema.
+  - Support independent fleets as well as coupled interactions (relative state
+    sensing, formation flying, proximity/collision checks, shared environment).
+- [ ] **Sub-Track A2: Higher-Fidelity Environment Models**
+  - Replace constant gravity / vacuum assumptions with modular, swappable
+    environment models:
+    - Gravity: central-body inverse-square (`−μ r / ‖r‖³`), `J₂` oblateness /
+      spherical harmonics.
+    - Atmosphere & Aerodynamics: altitude-dependent density profiles (e.g.,
+      exponential / US Standard Atmosphere), drag, lift, aerodynamic moments,
+      and wind/gust disturbances.
+    - Space perturbations: solar radiation pressure (SRP) and gravity-gradient
+      torques.
+- [ ] **Sub-Track A3: High-Fidelity Physical Plant, Sensors & Actuators**
+  - Model detailed onboard hardware subsystems rather than ideal full-state
+    feedback and ideal wrenches:
+    - **Sensors:** 6-axis IMU (bias, white noise, bias instability/random walk,
+      scale factor, misalignment, quantization), star tracker / sun sensor, and
+      onboard imagers/cameras (pinhole projection, FOV, frame-rate clock,
+      feature/centroid noise).
+    - **Actuators & Propulsion:** Individual thruster layouts with lever arms
+      (`τ = Σ r_i × F_i`) and control allocation/mixing, 1st-order valve/spool
+      lag, minimum impulse bit (MIB) / PWM firing, propellant mass & inertia
+      depletion (`ṁ = −‖F‖ / (I_sp · g₀)`), and reaction wheel momentum
+      saturation.
+    - **Estimation Loop:** Feed noisy, multi-rate sensor outputs into state
+      estimators (EKF / MEKF for quaternion attitude) closing the loop.
 
 ## Track B: Integrator Comparison & Controls Harness (Sibling Project)
 
