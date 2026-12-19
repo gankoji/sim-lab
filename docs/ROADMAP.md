@@ -92,16 +92,19 @@ suspension with nonlinear bump stops, planar 2-link arm with digital PID).
   - Multi-clock next-event scheduler (e.g., 1 kHz inner loop, 100 Hz outer loop,
     20 Hz sensor).
 
-## Track C: Spectral, Pseudospectral & Weighted Residual Branch (`spectral-residual`)
+## Track C: Spectral, Pseudospectral & Weighted Residual Methods
 
-- [ ] **Core Primitives:** Fourier FFT differentiation + 2/3-rule dealiasing;
-      Chebyshev Gauss-Lobatto nodes, differentiation matrix $D_N$,
-      Clenshaw-Curtis weights; unified residual harness logging $L^2$ error,
-      $L^\infty$ error, and operator condition number $\kappa$.
-- [ ] **Benchmark 1 — 1D Steady Poisson / Helmholtz BVP:** Compare Chebyshev
-      Galerkin, Collocation, and Least-Squares Residual. Observe exponential
-      convergence on smooth $f(x)$ vs. algebraic drop (Gibbs phenomenon) on
-      discontinuous $f(x)$.
+- [x] **Core Primitives (`spectral/`):** Fourier FFT differentiation + 2/3-rule
+      dealiasing (`spectral/fourier.py`); Chebyshev Gauss-Lobatto nodes,
+      differentiation matrix `D_N`, Clenshaw-Curtis weights, and Shen Dirichlet
+      basis (`spectral/chebyshev.py`); unified residual harness logging `L₂`
+      error, `L∞` error, and operator condition number `κ`
+      (`spectral/metrics.py`).
+- [x] **Benchmark 1 — 1D Steady Poisson / Helmholtz BVP (`experiments/spectral_bvp.py`):**
+      Compare Chebyshev Galerkin, Collocation, and Least-Squares Residual.
+      Observe exponential convergence on smooth `f(x)` vs. algebraic drop
+      (Gibbs phenomenon) on discontinuous `f(x)`, plus `O(N⁴)` vs. `O(N²)`
+      operator conditioning.
 - [ ] **Benchmark 2 — 1D Periodic Linear Advection / Heat Equation:** Combine
       Fourier spectral/pseudospectral in space with Track B ODE integrators in
       time (Method of Lines); observe $O(N^2)$ diffusion stiffness and test IMEX

@@ -20,8 +20,13 @@ sim-lab/
 │   └── storage.py
 ├── experiments/            # Verification suites, integrator benchmarks, DoE harnesses
 │   ├── compare_integrators.py
+│   ├── spectral_bvp.py
 │   ├── sweep_6dof.py
 │   └── verify_6dof.py
+├── spectral/               # Spectral, pseudospectral & weighted-residual primitives
+│   ├── chebyshev.py
+│   ├── fourier.py
+│   └── metrics.py
 ├── dashboards/             # Interactive browser UIs (Streamlit + Plotly)
 │   └── app.py
 ├── docs/                   # Guiding docs, architecture decisions, roadmap & reports
@@ -29,7 +34,6 @@ sim-lab/
 │   ├── ROADMAP.md
 │   └── reports/
 │       └── 6dof_solver_sweep.md
-├── spectral/               # (Planned) Spectral, pseudospectral & weighted residual solvers
 └── sim_archive/            # Data directory (Git-ignored; resolved via $SIM_DATA_DIR)
     ├── baselines/          # Immutable, versioned golden reference runs
     ├── runs/               # Ephemeral parameter sweeps (safe to prune)
