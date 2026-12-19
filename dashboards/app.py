@@ -21,6 +21,68 @@ from sim.storage import get_data_dir, load_catalog, load_run
 st.set_page_config(page_title="sim-lab Explorer", layout="wide")
 
 
+KPI_META: dict[str, dict[str, str]] = {
+    "nfev": {
+        "label": "RHS Evaluations (nfev)",
+        "help": "Total calls to the continuous ODE f(t, x, u). Hardware-independent measure of computational work; lower is cheaper.",
+    },
+    "wall_time_ms": {
+        "label": "Wall-Clock Time (ms)",
+        "help": "Elapsed runtime on the host machine. Captures real-world speed (including Python/solver overhead), but depends on hardware.",
+    },
+    "n_ode_steps": {
+        "label": "Accepted ODE Steps",
+        "help": "Total adaptive steps taken across all ZOH segments. For 500 control ticks, ~500 means the solver crossed each tick in a single step.",
+    },
+    "njev": {
+        "label": "Jacobian Evaluations (njev)",
+        "help": "Finite-difference Jacobian evaluations required by implicit solvers (Radau, BDF). Spikes on short ZOH segments due to restarts.",
+    },
+    "dt_ctrl": {
+        "label": "Control Period dt_ctrl (s)",
+        "help": "Fixed discrete interval between Zero-Order Hold actuator updates (1 / f_ctrl).",
+    },
+    "rmse_pos_m": {
+        "label": "Position RMSE vs. Baseline (m)",
+        "help": "RMS 3D position deviation from the tight-tolerance golden baseline across all ticks. Measures numerical integration accuracy.",
+    },
+    "rmse_att_deg": {
+        "label": "Attitude RMSE vs. Baseline (°)",
+        "help": "RMS geodesic angle error vs. the golden baseline (2 · arctan2(‖q_vec‖, q_w)). Measures rotational integration accuracy.",
+    },
+    "final_pos_err_m": {
+        "label": "Final Position Error (m)",
+        "help": "Distance ‖r(t_end) − r_des‖ from target setpoint at t_end. Reflects closed-loop controller convergence rather than solver error.",
+    },
+    "final_att_err_deg": {
+        "label": "Final Attitude Error (°)",
+        "help": "Remaining geodesic angle to target attitude q_des at t_end. Reflects closed-loop attitude convergence.",
+    },
+    "max_quat_norm_err": {
+        "label": "Max Quaternion Norm Drift |‖q‖ − 1|",
+        "help": "Peak unit-norm drift accumulated over a single ZOH segment prior to boundary renormalization.",
+    },
+}
+
+
+def kpi_label(col: str) -> str:
+    return KPI_META.get(col, {}).get("label", col)
+
+
+def kpi_help(col: str) -> str:
+    return KPI_META.get(col, {}).get("help", "")
+
+
+def _fmt_val(col: str, val: float) -> str:
+    if col in ("nfev", "njev", "n_ode_steps"):
+        return f"{int(val):,}"
+    if col == "wall_time_ms":
+        return f"{val:.1f} ms"
+    if col == "dt_ctrl":
+        return f"{val:.3f} s"
+    return f"{val:.2e}"
+
+
 @st.cache_data(show_spinner=False)
 def cached_catalog() -> pd.DataFrame:
     return load_catalog()
@@ -32,17 +94,59 @@ def cached_run(rel_path: str) -> dict:
 
 
 def render_pareto_tab(df: pd.DataFrame) -> None:
-    """Tab 1: Interactive KPI Pareto scatter and catalog table."""
-    col_x, col_y, col_log = st.columns([2, 2, 1])
+    """Tab 1: Interactive KPI Pareto scatter, narrative guidance, and catalog table."""
+    st.markdown(
+        "**How to read this view:** Each point is a simulation run comparing **computational cost** (X-axis) "
+        "against **accuracy or tracking error** (Y-axis). **Lower-left is better** — less work for smaller error "
+        "against the tight-tolerance golden baseline."
+    )
+
     x_options = [c for c in ["nfev", "wall_time_ms", "n_ode_steps", "njev", "dt_ctrl"] if c in df.columns]
     y_options = [
         c for c in ["rmse_pos_m", "rmse_att_deg", "final_pos_err_m", "final_att_err_deg", "max_quat_norm_err"]
         if c in df.columns
     ]
 
-    x_col = col_x.selectbox("X-Axis (Cost)", x_options, index=0)
-    y_col = col_y.selectbox("Y-Axis (Error / KPI)", y_options, index=0)
+    col_x, col_y, col_log = st.columns([2, 2, 1])
+    x_col = col_x.selectbox("X-Axis (Cost)", x_options, index=0, format_func=kpi_label)
+    y_col = col_y.selectbox("Y-Axis (Error / KPI)", y_options, index=0, format_func=kpi_label)
     log_scale = col_log.checkbox("Log axes", value=True)
+
+    # Narrative captions explaining the two currently selected KPIs
+    cap_x, cap_y = st.columns(2)
+    cap_x.caption(f"**X — {kpi_label(x_col)}:** {kpi_help(x_col)}")
+    cap_y.caption(f"**Y — {kpi_label(y_col)}:** {kpi_help(y_col)}")
+
+    # Dynamic headline KPI cards across non-baseline sweep runs (fall back to all filtered if only baselines)
+    eval_df = df[df["category"] == "runs"] if (df["category"] == "runs").any() else df
+    if not eval_df.empty:
+        m1, m2, m3, m4 = st.columns(4)
+        n_passed = int(eval_df["passed"].sum()) if "passed" in eval_df.columns else len(eval_df)
+        m1.metric("Runs Passed", f"{n_passed} / {len(eval_df)}")
+
+        best_y = eval_df.loc[eval_df[y_col].idxmin()]
+        m2.metric(
+            f"Best {kpi_label(y_col).split(' (')[0]}",
+            _fmt_val(y_col, best_y[y_col]),
+            delta=f"{best_y['solver']} (rtol={best_y['rtol']:.0e})",
+            delta_color="off",
+        )
+
+        best_x = eval_df.loc[eval_df[x_col].idxmin()]
+        m3.metric(
+            f"Lowest {kpi_label(x_col).split(' (')[0]}",
+            _fmt_val(x_col, best_x[x_col]),
+            delta=f"{best_x['solver']} (rtol={best_x['rtol']:.0e})",
+            delta_color="off",
+        )
+
+        fastest = eval_df.loc[eval_df["wall_time_ms"].idxmin()]
+        m4.metric(
+            "Fastest Wall Time",
+            f"{fastest['wall_time_ms']:.1f} ms",
+            delta=f"{fastest['solver']} (rtol={fastest['rtol']:.0e})",
+            delta_color="off",
+        )
 
     plot_df = df.copy()
     if log_scale:
@@ -61,13 +165,28 @@ def render_pareto_tab(df: pd.DataFrame) -> None:
             symbol="category",
             hover_name="run_id",
             hover_data=["rtol_label", "wall_time_ms", "nfev", "njev", "n_ode_steps", "host_machine", "git_sha"],
+            labels={x_col: kpi_label(x_col), y_col: kpi_label(y_col)},
             log_x=log_scale,
             log_y=log_scale,
-            title=f"{y_col} vs. {x_col}",
+            title=f"{kpi_label(y_col)} vs. {kpi_label(x_col)}",
             height=460,
         )
         fig.update_traces(marker=dict(size=11, opacity=0.88))
         st.plotly_chart(fig, width="stretch")
+
+    # Contextual insight note for implicit/multistep restart behavior when present
+    if "njev" in eval_df.columns and (eval_df["njev"] > 0).any():
+        st.info(
+            "**Reading ZOH solver trade-offs:** Because fixed-rate control restarts the ODE solver at every "
+            "control tick, single-step explicit RK solvers (`RK45`, `DOP853`) cross smooth segments in ~1 step, "
+            "while multistep (`BDF`, `LSODA`) and implicit (`Radau`, `BDF`) methods pay restart and Jacobian "
+            "overhead (`njev ≥ number of ticks`)."
+        )
+
+    with st.expander("KPI Glossary — What Each Metric Means"):
+        for col, meta in KPI_META.items():
+            if col in df.columns:
+                st.markdown(f"- **{meta['label']}** (`{col}`): {meta['help']}")
 
     display_cols = [
         c for c in [

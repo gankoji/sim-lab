@@ -25,9 +25,20 @@ suspension with nonlinear bump stops, or planar 2-link arm with digital PID.
     point.
 - [ ] **Phase 4: Interactive Browser Dashboard**
   - Build a Streamlit or Plotly Dash app reading `catalog.parquet` and opening
-    `.h5` files on demand.
-  - Include three views: Pareto front scatter (time vs. accuracy, filterable by
-    `host.machine`), time-series/FFT overlay, and 2D/3D scrubbed replay.
+    `.h5` / `.zarr` files on demand.
+  - Include three views: Pareto front scatter (time/work vs. accuracy,
+    filterable by `host.machine`, with per-KPI narrative/glossary),
+    time-series/FFT overlay, and 2D/3D scrubbed replay.
+- [ ] **Phase 5: Swappable Scenario Registry (`sim/scenarios.py`)**
+  - Decouple scenario setup (plant parameters, actuators, controller, initial
+    state `x0`, setpoints, `t_end`, `dt_ctrl`, pass criteria) from sweep scripts
+    into a clean `Scenario` dataclass + named registry (e.g., `hover_slew`,
+    `detumble_zero_g`, `dzhanibekov_tumble`, `saturated_recovery`).
+  - Support CLI selection (`python3 -m experiments.sweep_6dof --scenario <name>`)
+    and log `scenario` as a first-class column in `catalog.parquet` so the
+    dashboard can filter and compare across scenarios cleanly.
+  - Optional later step: load scenario overrides from declarative YAML/TOML
+    files or launch scenarios directly from the dashboard sidebar.
 
 ## Track B: Integrator Comparison & Controls Harness (Sibling Project)
 
