@@ -10,6 +10,7 @@ Outer loop ticks at fixed period dt_ctrl:
 """
 
 from dataclasses import dataclass
+import time
 from typing import Callable
 
 import numpy as np
@@ -25,7 +26,7 @@ ControllerFn = Callable[[float, np.ndarray], tuple[np.ndarray, np.ndarray]]
 
 @dataclass
 class SimResult:
-    """Logged time history at every discrete control tick."""
+    """Logged time history and solver metrics at every discrete control tick."""
 
     t: np.ndarray              # shape (N,)
     x: np.ndarray              # shape (N, 13)
@@ -35,6 +36,14 @@ class SimResult:
     torque_act: np.ndarray     # shape (N - 1, 3)
     quat_norm_err: np.ndarray  # shape (N,) | ||q|| - 1 | before renormalization
     nfev_total: int
+    njev_total: int
+    nlu_total: int
+    n_ode_steps_total: int
+    wall_time_ms: float
+    solver: str
+    rtol: float
+    atol: float
+    dt_ctrl: float
 
 
 def run_hybrid_sim(
@@ -65,6 +74,11 @@ def run_hybrid_sim(
     x_hist[0] = x_curr
 
     nfev_total = 0
+    njev_total = 0
+    nlu_total = 0
+    n_ode_steps_total = 0
+
+    t_wall_start = time.perf_counter()
 
     for k in range(n_steps):
         t_k = float(t_grid[k])
@@ -91,7 +105,11 @@ def run_hybrid_sim(
         if not sol.success:
             raise RuntimeError(f"Integrator failed at step {k} (t={t_k:.4f}s): {sol.message}")
 
-        nfev_total += sol.nfev
+        nfev_total += int(sol.nfev)
+        njev_total += int(getattr(sol, "njev", 0))
+        nlu_total += int(getattr(sol, "nlu", 0))
+        n_ode_steps_total += max(0, len(sol.t) - 1)
+
         x_next = sol.y[:, -1].copy()
 
         # 3. Track drift and keep quaternion on unit sphere
@@ -100,6 +118,8 @@ def run_hybrid_sim(
 
         x_curr = x_next
         x_hist[k + 1] = x_curr
+
+    wall_time_ms = (time.perf_counter() - t_wall_start) * 1000.0
 
     return SimResult(
         t=t_grid,
@@ -110,4 +130,12 @@ def run_hybrid_sim(
         torque_act=tau_act_hist,
         quat_norm_err=q_err_hist,
         nfev_total=nfev_total,
+        njev_total=njev_total,
+        nlu_total=nlu_total,
+        n_ode_steps_total=n_ode_steps_total,
+        wall_time_ms=wall_time_ms,
+        solver=method,
+        rtol=rtol,
+        atol=atol,
+        dt_ctrl=dt_ctrl,
     )

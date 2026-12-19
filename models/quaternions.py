@@ -64,7 +64,7 @@ def quat_error(q: np.ndarray, q_des: np.ndarray) -> np.ndarray:
 def quat_angle_error(q: np.ndarray, q_des: np.ndarray) -> float:
     """Scalar geodesic rotation angle (radians, in [0, pi]) between q and q_des."""
     q_err = quat_error(q, q_des)
-    return float(2.0 * np.arccos(np.clip(q_err[0], -1.0, 1.0)))
+    return float(2.0 * np.arctan2(np.linalg.norm(q_err[1:]), q_err[0]))
 
 
 def quat_from_axis_angle(axis: np.ndarray, angle_rad: float) -> np.ndarray:
