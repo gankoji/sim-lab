@@ -1,8 +1,8 @@
 # Project Roadmap & Milestones
 
 > **Current Sequencing:**
-> 1. **Track C** (Spectral, Pseudospectral & Weighted Residual Methods) — **Active next**
-> 2. **Track B** (Integrator Comparison & Controls Harness)
+> 1. **Track C** (Spectral, Pseudospectral & Weighted Residual Methods) — **Complete**
+> 2. **Track B** (Integrator Comparison & Controls Harness) — **Active next**
 > 3. **Track A Remainder & Sub-Tracks** (GPU batching, Multi-Vehicle Runner, Higher-Fidelity Environments, High-Fidelity Physical Plant & Sensors) — **Deferred until after Track B**
 
 ## Track A: 6-DOF Flight & Multibody Simulation Lab (Main Project)
@@ -110,7 +110,8 @@ suspension with nonlinear bump stops, planar 2-link arm with digital PID).
       time (Method of Lines); verify exponential spatial convergence, `O(N²)`
       diffusion stiffness (`RK45` vs. `BDF`/`Radau`), and 2nd-order diagonal
       Fourier IMEX (`IMEX-CN-Heun`, `O(Δt²)`).
-- [ ] **Benchmark 3 — 1D Nonlinear Burgers' Equation:** Compare modal Galerkin
-      vs. pseudospectral transform-multiply-transform; observe shock formation,
-      aliasing errors without dealiasing, and $\kappa(D_N^2) = O(N^4)$
+- [x] **Benchmark 3 — 1D Nonlinear Burgers' Equation (`experiments/spectral_burgers.py`):**
+      Verify exact equivalence between modal Galerkin (`O(N²)`) and
+      2/3-dealiased pseudospectral FFT (`O(N log N)`), observe shock formation
+      and aliasing blow-up without dealiasing, and verify `κ(D_N²) = O(N⁴)`
       conditioning.

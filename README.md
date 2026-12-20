@@ -20,6 +20,7 @@ sim-lab/
 │   └── storage.py
 ├── experiments/            # Verification suites, integrator benchmarks, DoE harnesses
 │   ├── compare_integrators.py
+│   ├── spectral_burgers.py
 │   ├── spectral_bvp.py
 │   ├── spectral_mol.py
 │   ├── sweep_6dof.py
