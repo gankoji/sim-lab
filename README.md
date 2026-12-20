@@ -21,6 +21,7 @@ sim-lab/
 ├── experiments/            # Verification suites, integrator benchmarks, DoE harnesses
 │   ├── compare_integrators.py
 │   ├── spectral_bvp.py
+│   ├── spectral_mol.py
 │   ├── sweep_6dof.py
 │   └── verify_6dof.py
 ├── spectral/               # Spectral, pseudospectral & weighted-residual primitives

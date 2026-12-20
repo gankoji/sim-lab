@@ -105,10 +105,11 @@ suspension with nonlinear bump stops, planar 2-link arm with digital PID).
       Observe exponential convergence on smooth `f(x)` vs. algebraic drop
       (Gibbs phenomenon) on discontinuous `f(x)`, plus `O(N⁴)` vs. `O(N²)`
       operator conditioning.
-- [ ] **Benchmark 2 — 1D Periodic Linear Advection / Heat Equation:** Combine
-      Fourier spectral/pseudospectral in space with Track B ODE integrators in
-      time (Method of Lines); observe $O(N^2)$ diffusion stiffness and test IMEX
-      schemes.
+- [x] **Benchmark 2 — 1D Periodic Linear Advection / Heat Equation (`experiments/spectral_mol.py`):**
+      Combine Fourier spectral/pseudospectral in space with ODE integrators in
+      time (Method of Lines); verify exponential spatial convergence, `O(N²)`
+      diffusion stiffness (`RK45` vs. `BDF`/`Radau`), and 2nd-order diagonal
+      Fourier IMEX (`IMEX-CN-Heun`, `O(Δt²)`).
 - [ ] **Benchmark 3 — 1D Nonlinear Burgers' Equation:** Compare modal Galerkin
       vs. pseudospectral transform-multiply-transform; observe shock formation,
       aliasing errors without dealiasing, and $\kappa(D_N^2) = O(N^4)$
