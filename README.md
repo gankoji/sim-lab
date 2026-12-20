@@ -30,7 +30,8 @@ sim-lab/
 │   ├── fourier.py
 │   └── metrics.py
 ├── dashboards/             # Interactive browser UIs (Streamlit + Plotly)
-│   └── app.py
+│   ├── app.py              # Track A (6-DOF) + Track C (Spectral) lab switcher
+│   └── spectral_view.py    # Interactive Track C Benchmarks 1–3 view
 ├── docs/                   # Guiding docs, architecture decisions, roadmap & reports
 │   ├── ARCHITECTURE.md
 │   ├── ROADMAP.md

@@ -14,6 +14,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
 
+from dashboards.spectral_view import render_spectral_lab
 from models.quaternions import quat_angle_error, quat_to_euler_zyx, quat_to_rotmat
 from sim.scenarios import SCENARIOS, get_scenario
 from sim.storage import get_data_dir, load_catalog, load_run
@@ -468,6 +469,19 @@ def render_replay_3d_tab(selected_rows: pd.DataFrame) -> None:
 
 
 def main() -> None:
+    with st.sidebar:
+        st.header("sim-lab Navigation")
+        lab_mode = st.radio(
+            "Workspace",
+            ["Track A: 6-DOF Vehicle Explorer", "Track C: Spectral PDE Lab"],
+            index=0,
+        )
+        st.divider()
+
+    if lab_mode == "Track C: Spectral PDE Lab":
+        render_spectral_lab()
+        return
+
     st.title("sim-lab — 6-DOF Run Explorer")
 
     with st.sidebar:
