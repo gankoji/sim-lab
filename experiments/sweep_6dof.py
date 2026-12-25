@@ -44,9 +44,12 @@ def compute_kpis(scenario: Scenario, res: SimResult, x_ref: np.ndarray) -> dict[
 
     r_f, _, q_f, _ = unpack_state(res.x[-1])
     final_pos_err = float(np.linalg.norm(r_f - scenario.r_des)) if scenario.r_des is not None else float("nan")
+    q_des_final = scenario.q_des
+    if q_des_final is None and scenario.attitude_reference is not None:
+        q_des_final = scenario.attitude_reference(float(res.t[-1]))
     final_att_err_deg = (
-        float(np.rad2deg(quat_angle_error(q_f, scenario.q_des)))
-        if scenario.q_des is not None
+        float(np.rad2deg(quat_angle_error(q_f, q_des_final)))
+        if q_des_final is not None
         else float("nan")
     )
 
@@ -65,6 +68,8 @@ def compute_kpis(scenario: Scenario, res: SimResult, x_ref: np.ndarray) -> dict[
         "sat_force_frac": sat_force_frac,
         "sat_torque_frac": sat_torque_frac,
     }
+    if scenario.extra_kpis is not None:
+        kpis.update(scenario.extra_kpis(res))
     kpis["passed"] = scenario.pass_check(res, kpis)
     return kpis
 
@@ -129,7 +134,7 @@ def run_sweep(
 
     for solver in SOLVERS:
         for rtol, atol in TOLERANCES:
-            run_id = f"{sweep_tag}_{solver}_rtol{rtol:.0e}"
+            run_id = f"{scenario.name}_{sweep_tag}_{solver}_rtol{rtol:.0e}"
             res = run_hybrid_sim(
                 scenario.model,
                 scenario.actuators,

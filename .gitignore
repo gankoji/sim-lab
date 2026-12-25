@@ -1,7 +1,13 @@
 *~
+.venv/
 __pycache__/
 *.pyc
 sim_archive/
+native/cpp/build/
+gnc/build/
+gnc/out/
+.vs/
+.deps/
 *.h5
 *.zarr/
 *.parquet

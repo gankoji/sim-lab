@@ -3,7 +3,8 @@
 > **Current Sequencing:**
 > 1. **Track C** (Spectral, Pseudospectral & Weighted Residual Methods) — **Complete**
 > 2. **Track B** (Integrator Comparison & Controls Harness) — **Active next**
-> 3. **Track A Remainder & Sub-Tracks** (GPU batching, Multi-Vehicle Runner, Higher-Fidelity Environments, High-Fidelity Physical Plant & Sensors) — **Deferred until after Track B**
+> 3. **Track D** (Spectral / Pseudospectral Optimal Control) — **Scaffolded**
+> 4. **Track A Remainder & Sub-Tracks** (GPU batching, Multi-Vehicle Runner, Higher-Fidelity Environments, High-Fidelity Physical Plant & Sensors) — **Deferred until after Track B**
 
 ## Track A: 6-DOF Flight & Multibody Simulation Lab (Main Project)
 
@@ -79,6 +80,12 @@ suspension with nonlinear bump stops, planar 2-link arm with digital PID).
 
 ## Track B: Integrator Comparison & Controls Harness (Sibling Project)
 
+- [x] **Native C++20 portable benchmark (`native/cpp/`):** Zero-dependency port
+      of Van der Pol (`mu=100`) and undamped pendulum benchmarks with fixed RK4,
+      adaptive Dormand-Prince RK45 (FSAL + quartic dense output) and adaptive
+      2-stage Radau IIA (order 3, L-stable, step doubling + Newton); logs
+      `nfev`/`njev`/accepted/rejected steps, RMSE, energy drift and host/git
+      metadata as JSON. RK45 closely matches SciPy's `nfev` on both models.
 - [ ] Compare explicit vs. implicit methods on standard stress tests:
   - Dahlquist test equation ($\dot{y} = \lambda y$) — empirical stability
     boundaries in the complex $h\lambda$-plane.
@@ -104,7 +111,8 @@ suspension with nonlinear bump stops, planar 2-link arm with digital PID).
       Compare Chebyshev Galerkin, Collocation, and Least-Squares Residual.
       Observe exponential convergence on smooth `f(x)` vs. algebraic drop
       (Gibbs phenomenon) on discontinuous `f(x)`, plus `O(N⁴)` vs. `O(N²)`
-      operator conditioning.
+      operator conditioning. Also ported to zero-dependency C++20
+      (`native/cpp/experiments/spectral_bvp.cpp`) with matching numeric tables.
 - [x] **Benchmark 2 — 1D Periodic Linear Advection / Heat Equation (`experiments/spectral_mol.py`):**
       Combine Fourier spectral/pseudospectral in space with ODE integrators in
       time (Method of Lines); verify exponential spatial convergence, `O(N²)`
@@ -115,3 +123,43 @@ suspension with nonlinear bump stops, planar 2-link arm with digital PID).
       2/3-dealiased pseudospectral FFT (`O(N log N)`), observe shock formation
       and aliasing blow-up without dealiasing, and verify `κ(D_N²) = O(N⁴)`
       conditioning.
+
+## Track D: Spectral / Pseudospectral Optimal Control (`spectral-optimal-control`)
+
+- [x] **Illustrated walkthrough (`experiments/ocp/spectral_ocp_walkthrough.py`):**
+      Generates `docs/reports/spectral_ocp_walkthrough.html` with embedded
+      figures, equations, convergence tables, and a closed-loop
+      receding-horizon guidance demo consuming the spectral control.
+- [x] **Core primitives & direct transcription scaffold:**
+      `spectral/quadrature.py` exposes Chebyshev-Gauss-Lobatto `cheb(N)`
+      (default `+1 -> -1`, optional ascending `-1 -> +1` for time-domain OCPs),
+      matching Clenshaw-Curtis weights, and stubs for future LGL nodes/weights.
+      `spectral/ocp.py` provides a pure-function `OCPProblem` +
+      `solve_ocp(...)` transcription using `scipy.optimize.minimize` (SLSQP
+      default) with time mapping onto `tau in [-1, 1]`, collocation equality
+      constraints, quadrature running cost, optional terminal cost/constraints,
+      box bounds on states/controls, and optional free final time `tf`.
+      Benchmark scaffolding and plan live in `experiments/ocp/`.
+- [ ] **Benchmark 1 — Minimum-Energy Double Integrator:**
+      Validate the smooth analytical baseline `u*(t) = 6 - 12t`, `J* = 6.0`;
+      add a thrust-limited `|u| <= 4` variant to observe Gibbs ringing vs. `N`.
+- [ ] **Benchmark 2 — Minimum-Time Double Integrator:**
+      Free final time `tf` with `|u| <= 1`, targeting the bang-bang solution
+      `tf* = 2.0`; motivate hp-adaptive / multi-segment collocation for
+      discontinuous controls.
+- [ ] **Benchmark 3 — Quadrature Comparison:**
+      Compare Chebyshev + Clenshaw-Curtis against Legendre-Gauss-Lobatto (LGL)
+      for convergence rate, conditioning, and dual/costate estimation via the
+      Covector Mapping Principle. Implement `legendre_gauss_lobatto` /
+      `lgl_weights` in `spectral/quadrature.py`.
+- [x] **Benchmark 4 — Conventional Rocket Orbit Raising (`experiments/ocp/orbit_raising.py`):**
+      Added `models/rocket.py` (`ConventionalRocket`: body +x main thrust,
+      3-axis torque limits, mass depletion, Earth two-body gravity) and pure
+      orbital-element helpers (`models/orbit.py`). Maximizes final apoapsis from
+      a 400 km circular orbit over a fixed horizon while sweeping terminal
+      eccentricity caps `e_f <= e_max`, using the planar equatorial rocket
+      slice; verifies planar/full-model consistency and logs solver/host
+      metadata.
+- [ ] **Future extension — hp-adaptive / multi-segment collocation:**
+      Split the horizon into multiple LGL/CGL segments with per-segment degree
+      and mesh refinement to resolve bang-bang switches and boundary layers.

@@ -60,6 +60,114 @@ KPI_META: dict[str, dict[str, str]] = {
         "label": "Final Attitude Error (°)",
         "help": "Remaining geodesic angle to target attitude q_des at t_end. Reflects closed-loop attitude convergence.",
     },
+    "acq_err_at_t_point_deg": {
+        "label": "Acquisition Error at t_point (°)",
+        "help": "Optical-sensor off-axis angle between boresight and inertial target direction at the end of the acquisition hold, just before the scan ramp begins.",
+    },
+    "scan_att_err_max_deg": {
+        "label": "Steady-Scan Max Attitude Error (°)",
+        "help": "Peak geodesic attitude error relative to the time-varying circular-scan reference after the ramp completes.",
+    },
+    "scan_radius_err_rms_deg": {
+        "label": "Scan Circle Radius RMS Error (°)",
+        "help": "RMS deviation of the target off-axis angle from the commanded scan half-angle during steady scanning; quantifies sensor-frame circle radius predictability.",
+    },
+    "scan_azimuth_err_rms_deg": {
+        "label": "Scan Azimuth Phase RMS Error (°)",
+        "help": "RMS phase error of the target azimuth in the sensor image plane relative to the commanded scan phase (uniform circular motion).",
+    },
+    "force_cmd_max_n": {
+        "label": "Max Force Command (N)",
+        "help": "Largest thruster force command in the run. Zero confirms a torque-only attitude-control experiment.",
+    },
+    "att_error_linf_deg": {
+        "label": "Attitude Error L∞ (deg)",
+        "help": "Maximum time-domain geodesic attitude error magnitude over the run: max_t ||e(t)||.",
+    },
+    "att_error_l1_deg_s": {
+        "label": "Attitude Error L1 (deg·s)",
+        "help": "Time-integrated absolute attitude error: ∫ ||e(t)|| dt. Lower is better.",
+    },
+    "att_error_l2_deg_sqrt_s": {
+        "label": "Attitude Error L2 (deg·s^½)",
+        "help": "Time-domain L2 norm of attitude error: sqrt(∫ ||e(t)||² dt). Lower is better.",
+    },
+    "control_energy_l2_n2m2s": {
+        "label": "Control Energy L2² (N²m²s)",
+        "help": "Integral quadratic control energy: ∫ ||τ(t)||² dt.",
+    },
+    "control_effort_l2_nm_sqrt_s": {
+        "label": "Control Effort L2 (N·m·s^½)",
+        "help": "L2 norm of body torque effort: sqrt(∫ ||τ(t)||² dt).",
+    },
+    "control_effort_l1_nms": {
+        "label": "Control Effort L1 (N·m·s)",
+        "help": "Time-integrated control effort: ∫ ||τ(t)|| dt.",
+    },
+    "peak_torque_nm": {
+        "label": "Peak Torque ||τ||∞ (N·m)",
+        "help": "Maximum body torque magnitude applied during the run.",
+    },
+    "center_acq_err_deg": {
+        "label": "Model-Ref Center Acquisition Error (°)",
+        "help": "Attitude error versus the center pointing command just before the rest-to-rest dither sequence begins.",
+    },
+    "settled_att_err_max_deg": {
+        "label": "Model-Ref Max Settled Error (°)",
+        "help": "Maximum settled attitude error across the center hold and all four discrete dither waypoints.",
+    },
+    "dither_radius_err_rms_deg": {
+        "label": "Dither Radius RMS Error (°)",
+        "help": "RMS error of the optical target off-axis angle from the commanded dither half-angle during steady dither windows.",
+    },
+    "dither_azimuth_err_rms_deg": {
+        "label": "Dither Azimuth Phase RMS Error (°)",
+        "help": "RMS phase error of the target azimuth in the sensor plane relative to the commanded circular dither phase.",
+    },
+    "star_shot_center_err_max_deg": {
+        "label": "Max Star-Shot Center Error (°)",
+        "help": "Worst optical boresight pointing error at the center acquisition instant of each star shot.",
+    },
+    "orbit_final_altitude_km": {
+        "label": "Final Achieved Orbit Altitude (km)",
+        "help": "Semi-major axis altitude of the final osculating orbit after the orbit transfer.",
+    },
+    "orbit_target_altitude_err_km": {
+        "label": "Target Orbit Altitude Error (km)",
+        "help": "Absolute difference between final semi-major-axis altitude and the prescribed target altitude.",
+    },
+    "orbit_final_eccentricity": {
+        "label": "Final Orbit Eccentricity",
+        "help": "Osculating eccentricity of the final orbit; target is circular (near zero).",
+    },
+    "orbit_tracking_rms_m": {
+        "label": "Orbit Tracking RMS Error (m)",
+        "help": "RMS position deviation from the prescribed spiral orbit transfer trajectory.",
+    },
+    "thrust_peak_n": {
+        "label": "Peak Thrust Force (N)",
+        "help": "Maximum applied body-frame thruster force magnitude during the orbit transfer.",
+    },
+    "thrust_impulse_ns": {
+        "label": "Thrust Impulse (N·s)",
+        "help": "Integrated thrust magnitude ∫ ||F(t)|| dt over the mission.",
+    },
+    "att_err_at_t10_deg": {
+        "label": "Model-Ref Error at 10 s (°)",
+        "help": "Legacy KPI: attitude error of the plant versus the rest-to-rest reference-model command at t=10 s.",
+    },
+    "att_err_at_t20_deg": {
+        "label": "Model-Ref Error at 20 s (°)",
+        "help": "Attitude error of the plant versus the rest-to-rest reference-model command at t=20 s after the +45° boresight roll slew.",
+    },
+    "offaxis_err_at_t10_deg": {
+        "label": "Target Off-Axis at 10 s (°)",
+        "help": "Optical sensor off-axis angle to the inertial target at t=10 s.",
+    },
+    "offaxis_err_at_t20_deg": {
+        "label": "Target Off-Axis at 20 s (°)",
+        "help": "Optical sensor off-axis angle to the inertial target at t=20 s after the boresight roll.",
+    },
     "max_quat_norm_err": {
         "label": "Max Quaternion Norm Drift |‖q‖ − 1|",
         "help": "Peak unit-norm drift accumulated over a single ZOH segment prior to boundary renormalization.",
@@ -112,6 +220,18 @@ def render_pareto_tab(df: pd.DataFrame) -> None:
         c for c in [
             "rmse_pos_m", "rmse_att_deg", "energy_drift_j",
             "final_pos_err_m", "final_att_err_deg", "max_quat_norm_err",
+            "acq_err_at_t_point_deg", "scan_att_err_max_deg",
+            "scan_radius_err_rms_deg", "scan_azimuth_err_rms_deg",
+            "att_err_at_t10_deg", "att_err_at_t20_deg",
+            "offaxis_err_at_t10_deg", "offaxis_err_at_t20_deg",
+            "center_acq_err_deg", "settled_att_err_max_deg",
+            "dither_radius_err_rms_deg", "dither_azimuth_err_rms_deg",
+            "star_shot_center_err_max_deg", "orbit_final_altitude_km",
+            "orbit_target_altitude_err_km", "orbit_final_eccentricity",
+            "orbit_tracking_rms_m", "thrust_peak_n", "thrust_impulse_ns",
+            "att_error_linf_deg", "att_error_l1_deg_s", "att_error_l2_deg_sqrt_s",
+            "control_energy_l2_n2m2s", "control_effort_l2_nm_sqrt_s",
+            "control_effort_l1_nms", "peak_torque_nm",
         ]
         if c in df.columns
     ]

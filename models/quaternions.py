@@ -49,6 +49,45 @@ def quat_derivative(q: np.ndarray, omega_body: np.ndarray) -> np.ndarray:
     return 0.5 * quat_multiply(q, omega_quat)
 
 
+def quat_from_rotmat(R: np.ndarray) -> np.ndarray:
+    """Convert a proper 3x3 body -> inertial rotation matrix to a unit quaternion."""
+    R = np.asarray(R, dtype=float)
+    trace = R[0, 0] + R[1, 1] + R[2, 2]
+    if trace > 0.0:
+        s = np.sqrt(trace + 1.0) * 2.0
+        q = np.array([
+            0.25 * s,
+            (R[2, 1] - R[1, 2]) / s,
+            (R[0, 2] - R[2, 0]) / s,
+            (R[1, 0] - R[0, 1]) / s,
+        ], dtype=float)
+    elif R[0, 0] > R[1, 1] and R[0, 0] > R[2, 2]:
+        s = np.sqrt(1.0 + R[0, 0] - R[1, 1] - R[2, 2]) * 2.0
+        q = np.array([
+            (R[2, 1] - R[1, 2]) / s,
+            0.25 * s,
+            (R[0, 1] + R[1, 0]) / s,
+            (R[0, 2] + R[2, 0]) / s,
+        ], dtype=float)
+    elif R[1, 1] > R[2, 2]:
+        s = np.sqrt(1.0 + R[1, 1] - R[0, 0] - R[2, 2]) * 2.0
+        q = np.array([
+            (R[0, 2] - R[2, 0]) / s,
+            (R[0, 1] + R[1, 0]) / s,
+            0.25 * s,
+            (R[1, 2] + R[2, 1]) / s,
+        ], dtype=float)
+    else:
+        s = np.sqrt(1.0 + R[2, 2] - R[0, 0] - R[1, 1]) * 2.0
+        q = np.array([
+            (R[1, 0] - R[0, 1]) / s,
+            (R[0, 2] + R[2, 0]) / s,
+            (R[1, 2] + R[2, 1]) / s,
+            0.25 * s,
+        ], dtype=float)
+    return quat_normalize(q)
+
+
 def quat_error(q: np.ndarray, q_des: np.ndarray) -> np.ndarray:
     """Shortest-path body-frame attitude error: q_err = q_des^-1 ⊗ q.
 
@@ -65,6 +104,24 @@ def quat_angle_error(q: np.ndarray, q_des: np.ndarray) -> float:
     """Scalar geodesic rotation angle (radians, in [0, pi]) between q and q_des."""
     q_err = quat_error(q, q_des)
     return float(2.0 * np.arctan2(np.linalg.norm(q_err[1:]), q_err[0]))
+
+
+def quat_log(q: np.ndarray) -> np.ndarray:
+    """Rotation vector Log(q) in radians (shortest path), length equal to rotation angle."""
+    q_unit = quat_normalize(q)
+    if q_unit[0] < 0.0:
+        q_unit = -q_unit
+    v = q_unit[1:]
+    v_norm = float(np.linalg.norm(v))
+    if v_norm < 1e-14:
+        return np.zeros(3, dtype=float)
+    angle = 2.0 * np.arctan2(v_norm, q_unit[0])
+    return (angle / v_norm) * v
+
+
+def quat_error_vector(q: np.ndarray, q_des: np.ndarray) -> np.ndarray:
+    """Body-frame SO(3) rotation-vector error from q_des to q: Log(q_des^-1 ⊗ q)."""
+    return quat_log(quat_error(q, q_des))
 
 
 def quat_from_axis_angle(axis: np.ndarray, angle_rad: float) -> np.ndarray:
