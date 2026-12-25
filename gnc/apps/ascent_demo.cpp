@@ -22,6 +22,7 @@ int main(int argc, char** argv) {
     bool nav = false;
     int world_case = -1;
     bool perfect = false;
+    GuidanceLaw law = GuidanceLaw::Classical;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--trace" && i + 1 < argc) trace_path = argv[++i];
@@ -29,6 +30,10 @@ int main(int argc, char** argv) {
         else if (a == "--nav") nav = true;
         else if (a == "--world-case" && i + 1 < argc) world_case = std::atoi(argv[++i]);
         else if (a == "--perfect-sensors") perfect = true;
+        else if (a == "--guidance" && i + 1 < argc) {
+            const std::string g = argv[++i];
+            law = (g == "spectral") ? GuidanceLaw::Spectral : GuidanceLaw::Classical;
+        }
     }
     if (nav) {
         WorldParams sampled = sample_world(20261225ULL, static_cast<std::uint64_t>(world_case < 0 ? 0 : world_case), UncertaintyConfig{}, perfect);
@@ -41,7 +46,7 @@ int main(int argc, char** argv) {
         w.mass_scale = 1.0;
     }
 
-    const SimResult r = simulate(sc, v, w, 1, 0, GuidanceLaw::Classical);
+    const SimResult r = simulate(sc, v, w, 1, 0, law);
     std::cout << std::fixed << std::setprecision(4);
     std::cout << "scenario:              " << r.scenario_id << "\n";
     std::cout << "success:               " << (r.success ? "yes" : "no") << " (" << r.failure_reason << ")\n";
@@ -61,6 +66,13 @@ int main(int argc, char** argv) {
     std::cout << "adaptive steps:        " << r.adaptive_accepted_steps << " accepted, " << r.adaptive_rejected_steps
               << " rejected, h in [" << r.adaptive_min_step * 1000.0 << ", " << r.adaptive_max_step * 1000.0 << "] ms\n";
     std::cout << "nav filter resets:     " << r.nav_reset_count << "\n";
+    if (law == GuidanceLaw::Spectral) {
+        std::cout << "spectral solves:       " << r.spectral_successes << "/" << r.spectral_attempts
+                  << " succeeded, " << r.spectral_failures << " failed, fallback ticks " << r.spectral_fallback_commands << "\n";
+        std::cout << "spectral solve time:   total " << r.spectral_total_solve_ms << " ms, max " << r.spectral_max_solve_ms << " ms\n";
+        std::cout << "spectral last status:  " << r.spectral_last_status << " (terminal violation "
+                  << r.spectral_last_terminal_violation << ", planned final mass " << r.spectral_final_mass_kg << " kg)\n";
+    }
     std::cout << "events:\n";
     for (const auto& e : r.events) std::cout << "  " << std::setw(8) << std::setprecision(2) << e.t << "  " << e.name << "\n";
 

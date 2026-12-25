@@ -37,6 +37,7 @@ add_library(simlab_gnc STATIC
   src/navigation.cpp
   src/guidance.cpp
   src/lambert.cpp
+  src/spectral_guidance.cpp
   src/sim.cpp
   src/montecarlo.cpp
 )
@@ -92,7 +93,7 @@ if(GNC_WITH_IPOPT)
   target_link_libraries(gnc_ipopt_smoke PRIVATE simlab_gnc)
   add_test(NAME gnc_ipopt_smoke COMMAND gnc_ipopt_smoke)
   if(IPOPT_RUNTIME_DIR AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
-    set_tests_properties(gnc_ipopt_smoke PROPERTIES
+    set_tests_properties(gnc_ipopt_smoke gnc_tests PROPERTIES
       ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${IPOPT_RUNTIME_DIR}")
   endif()
 endif()

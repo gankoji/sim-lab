@@ -64,6 +64,19 @@ With only 15 failures, binary-success correlations are not informative and shoul
 - Median navigation errors: perfect sensors max position **0.213 m** / attitude **0.289 deg** vs. full sensors **2.03 m** / **0.90 deg**. All-case perfect-sensor extrema are 1.43 m position and 0.324 deg attitude (velocity errors are correspondingly smaller; see the run's `report.md`).
 - With the plane-aware cutoff margin and RCS authority fix, the earlier paired timing-luck inversion disappeared: both sensor modes land on the same success/failure classification in all 512 paired worlds. This still does not prove sensor error has no effect on individual insertion states, only that it no longer flips the success classification on this population.
 
+## Campaign C (preliminary): spectral insertion guidance, 64 worlds
+
+- Command: `gnc_mc_demo.exe --cases 64 --workers 8 --seed 20261225 --guidance spectral --out sim_archive\gnc\runs\mc_spectral_insertion_64`
+- This is a **hybrid** law: the common classical corridor guides stages 1-2; stage 3 uses the new three-phase Chebyshev collocation OCP solved online with Ipopt/MUMPS (burn 1, coast, burn 2 targeting a 260 km circular orbit in the target plane).
+- Wall time: 229.8 s on 8 workers (0.28 cases/s); Ipopt solves dominate runtime.
+- Success: **58/64 = 90.6%** (Wilson 95% CI 81.0%-95.6%), vs **63/64 = 98.4%** for the common classical law on the same 64 worlds. Paired difference -7.8 pp (case-bootstrap 95% CI -15.6 to -1.6 pp); discordant: both 58, classical-only 5, spectral-only 0, neither 1.
+- All 6 spectral failures were stage-3 propellant exhaustion. Solver diagnostics: **87 attempts, 58 successes, 29 failures**. **50 cases had no classical fallback ticks**; 14 cases used the classical fallback at least part of the time (so some of the 58 "successes" are hybrid fallback successes, not pure spectral successes).
+- Median final stage-3 propellant across paired cases: 13.01 kg (spectral) vs 12.27 kg (classical); median apogee 261.8 km vs 304.6 km. The spectral terminal target is more circular/lower-apogee and can save propellant when it converges, but this population is too small and the fallback rate too high to claim a robust performance advantage.
+- Solver timing under concurrency: median cumulative solve time per case 21.9 s and largest single solve 33.7 s with 8 workers; a nominal single-flight solve is ~0.75 s. Reducing solver iterations/warm-starting and controlling nested MKL/OpenMP threading is a priority for larger spectral campaigns.
+- This is the first genuine paired guidance comparison, but it is **not yet a fair final comparator**: stages 1-2 are shared/classical, fallback contaminates success, the classical law is not handoff-tuned, and no tuning/evaluation split is in place.
+
+Raw artifacts: `sim_archive/gnc/runs/mc_spectral_insertion_64` (including `comparison.md`, `comparison.json` against the classical 1024-case campaign restricted to the first 64 paired worlds).
+
 ## Stress campaigns: verifying the state guard is not hiding divergence
 
 The uncertainty catalogue was scaled uniformly by a stress factor (all dispersion/noise sigmas multiplied, means unchanged) to check whether the state guard was merely terminating cases that would otherwise diverge numerically.
@@ -102,4 +115,4 @@ The first configure downloads Eigen 3.4.0 once through FetchContent. Worker-coun
 
 They establish that the full truth -> adaptive dense-output sensors -> Eigen ESKF -> guidance -> autopilot/allocation -> propulsion/aero -> events -> orbit-scoring pipeline runs end to end, is reproducible per case, and is now numerically robust on this population: no non-finite states, no state-guard trips, no filter resets, and no target-box misses. The 15 remaining failures are a specific low-energy insertion edge case.
 
-They do not establish guidance-method superiority, a properly tuned classical comparator, or flight reliability. Phase 3 remains: a low-energy third-stage insertion branch, finite-burn Lambert/PEG terminal targeting, a working spectral guidance law behind the same opportunity/sensor/autopilot/budget interface (calling the already-linked Ipopt/MUMPS stack), and the first genuine guidance-vs-guidance campaign.
+They do not establish guidance-method superiority, a properly tuned classical comparator, or flight reliability. The spectral law currently covers the stage-3 insertion phases only (stages 1-2 remain classical) and its 64-case hybrid campaign has a 90.6% success rate with a 33% per-solve failure rate (29/87) and 14/64 cases using fallback. Next steps: extend the multi-phase spectral OCP to stages 1-3 (full remaining ascent), improve convergence/warm-starting and deterministic timing, add a low-energy insertion branch, implement finite-burn Lambert/PEG targeting for the classical comparator, and run a properly sized, paired, tuning-separated comparison without fallback contamination.

@@ -6,6 +6,7 @@
 
 #include "simlab/gnc/adaptive.hpp"
 #include "simlab/gnc/rng.hpp"
+#include "simlab/gnc/spectral_guidance.hpp"
 
 namespace simlab::gnc {
 
@@ -66,19 +67,20 @@ SimResult simulate(const Scenario& scenario, const VehicleSpec& vehicle, const W
                    std::uint64_t master_seed, std::uint64_t case_index, GuidanceLaw law) {
     SimResult result;
     result.scenario_id = scenario.id;
-    result.guidance = law == GuidanceLaw::Classical ? "classical" : "spectral_placeholder";
+    result.guidance = law == GuidanceLaw::Classical ? "classical" : "spectral";
     result.target_perigee_alt = scenario.guidance.target_perigee_alt;
     result.target_apogee_alt = scenario.guidance.target_apogee_alt;
     result.target_inclination_deg = scenario.guidance.target_inclination * 180.0 / kPi;
     result.inclination_tolerance_deg = scenario.guidance.inclination_tolerance * 180.0 / kPi;
+#ifndef GNC_HAS_IPOPT
     if (law != GuidanceLaw::Classical) {
-        // The spectral guidance law is Phase 3 work. Fail explicitly rather than
-        // silently running the classical law under a different label.
-        result.failure_reason = "spectral_guidance_not_implemented";
+        result.failure_reason = "spectral_requires_ipopt";
         return result;
     }
+#endif
 
     Plant plant(vehicle, world);
+    SpectralGuidance spectral(vehicle, scenario.guidance);
     const double dt_ctrl = scenario.control_dt;
     AdaptiveOptions aopts;
     aopts.rtol = scenario.adaptive_rtol;
@@ -157,7 +159,11 @@ SimResult simulate(const Scenario& scenario, const VehicleSpec& vehicle, const W
 
         // --- Guidance and autopilot at the control tick (50 Hz baseline) ---
         result.control_ticks++;
-        guidance_out = classical_guidance(t, plant.active_stage, nav, scenario.guidance);
+        if (law == GuidanceLaw::Classical) {
+            guidance_out = classical_guidance(t, plant.active_stage, nav, scenario.guidance);
+        } else {
+            guidance_out = spectral.command(t, plant.active_stage, nav);
+        }
         desired_dir = guidance_out.desired_thrust_direction;
         if (!cutoff_latched && plant.active_stage == 2 && plant.attached[2] && cur.active_prop > 0.0 &&
             guidance_out.cutoff_request) {
@@ -497,6 +503,19 @@ SimResult simulate(const Scenario& scenario, const VehicleSpec& vehicle, const W
         if (result.prop_exhausted_final) result.failure_reason = "final_stage_propellant_exhausted_before_target";
         else if (!cutoff_event_logged) result.failure_reason = "no_final_cutoff_within_time_limit";
         else if (!result.orbit_achieved) result.failure_reason = "orbit_insertion_outside_target_set";
+    }
+    if (law == GuidanceLaw::Spectral) {
+        const SpectralStats& ss = spectral.stats();
+        result.spectral_attempts = ss.attempts;
+        result.spectral_successes = ss.successes;
+        result.spectral_failures = ss.failures;
+        result.spectral_fallback_commands = ss.fallback_commands;
+        result.spectral_fallback_after_valid_plan = ss.fallback_after_valid_plan;
+        result.spectral_total_solve_ms = ss.total_solve_ms;
+        result.spectral_max_solve_ms = ss.max_solve_ms;
+        result.spectral_last_terminal_violation = ss.last_terminal_violation;
+        result.spectral_final_mass_kg = ss.last_final_mass_kg;
+        result.spectral_last_status = ss.last_status;
     }
     return result;
 }

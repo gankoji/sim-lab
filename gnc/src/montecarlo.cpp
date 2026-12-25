@@ -143,7 +143,9 @@ void write_results_csv(const std::string& path, const std::vector<SimResult>& ru
          "plane_margin_deg,target_inclination_deg,inclination_tolerance_deg,final_prop_kg,final_rcs_prop_kg,"
          "max_dynamic_pressure_Pa,max_q_alpha_Pa_rad,max_axial_g,max_thrust_axis_error_deg,"
          "max_nav_pos_error_m,max_nav_vel_error_mps,max_nav_att_error_deg,rhs_evals,control_ticks,"
-         "integrator,adaptive_accepted_steps,adaptive_rejected_steps,adaptive_min_step_ms,adaptive_max_step_ms,nav_reset_count\n";
+         "integrator,adaptive_accepted_steps,adaptive_rejected_steps,adaptive_min_step_ms,adaptive_max_step_ms,nav_reset_count,"
+         "spectral_attempts,spectral_successes,spectral_failures,spectral_fallback_commands,spectral_fallback_after_valid_plan,"
+         "spectral_total_solve_ms,spectral_max_solve_ms,spectral_last_terminal_violation,spectral_final_mass_kg,spectral_last_status\n";
     int idx = 0;
     for (const auto& r : runs) {
         f << idx++ << ',' << r.scenario_id << ',' << r.guidance << ',' << (r.success ? 1 : 0) << ','
@@ -158,7 +160,11 @@ void write_results_csv(const std::string& path, const std::vector<SimResult>& ru
           << r.max_thrust_axis_error * 180.0 / kPi << ',' << r.max_nav_pos_error << ',' << r.max_nav_vel_error << ','
           << r.max_nav_att_error * 180.0 / kPi << ',' << r.rhs_evals << ',' << r.control_ticks << ','
           << r.integrator << ',' << r.adaptive_accepted_steps << ',' << r.adaptive_rejected_steps << ','
-          << r.adaptive_min_step * 1000.0 << ',' << r.adaptive_max_step * 1000.0 << ',' << r.nav_reset_count << '\n';
+          << r.adaptive_min_step * 1000.0 << ',' << r.adaptive_max_step * 1000.0 << ',' << r.nav_reset_count << ','
+          << r.spectral_attempts << ',' << r.spectral_successes << ',' << r.spectral_failures << ','
+          << r.spectral_fallback_commands << ',' << r.spectral_fallback_after_valid_plan << ',' << r.spectral_total_solve_ms << ','
+          << r.spectral_max_solve_ms << ',' << r.spectral_last_terminal_violation << ',' << r.spectral_final_mass_kg << ','
+          << r.spectral_last_status << '\n';
     }
 }
 

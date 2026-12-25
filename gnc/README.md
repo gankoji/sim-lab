@@ -4,7 +4,7 @@ C++20 implementation of the launch-vehicle GNC program specified in [`docs/SPEC.
 
 The current build is an end-to-end **Phase 1 walking skeleton with a substantial Phase 2/4 slice**: a three-stage, fin/RCS-controlled 6-DOF vehicle flies from a rotating-Earth launch pad to a low Earth orbit, using an Eigen3-based IMU/GNSS/star-tracker error-state Kalman filter, adaptive DOPRI5 truth integration with dense-output sensor sampling, a common autopilot and actuator allocation, classical staged 3D plane-targeting guidance, payload separation, orbit scoring, and a deterministic multi-threaded Monte Carlo runner. A 1024-case classical campaign and a 512-case perfect-sensor comparison have been run; see [`docs/CAMPAIGNS.md`](docs/CAMPAIGNS.md) and [`docs/STATUS.md`](docs/STATUS.md).
 
-The spectral guidance law, multi-stage IPOPT/Ipopt-backed transcription, 3D inclined scenarios, and the head-to-head guidance comparison are **not implemented yet**. The placeholder enum fails explicitly rather than silently running the classical law.
+A first **spectral insertion guidance law** is implemented and closed-loop: stages 1-2 currently use the classical corridor, while stage 3 solves a three-phase Chebyshev-collocation finite-thrust OCP (burn 1, coast, burn 2 to a circular target orbit) with Ipopt/MUMPS, using apogee feedback and event-triggered replanning. A 64-case paired hybrid campaign scored 58/64 = 90.6% vs 63/64 = 98.4% classical, with significant solver fallback; full-ascent spectral guidance (stages 1-3 in one OCP), tuned comparison, 3D inclined scenarios, and a clean head-to-head campaign are still outstanding.
 
 ## Layout
 
@@ -25,6 +25,7 @@ gnc/
 │   ├── adaptive.hpp          # DOPRI5(4) adaptive integrator + dense output
 │   ├── navigation.hpp        # Eigen3 15-state error-state Kalman filter
 │   ├── guidance.hpp          # classical staged ascent/insertion guidance
+│   ├── spectral_guidance.hpp # closed-loop multi-phase spectral insertion law (Ipopt)
 │   ├── lambert.hpp           # universal-variable zero-rev Lambert solver
 │   ├── sim.hpp               # scenario, multi-rate simulator, KPIs
 │   ├── rng.hpp               # keyed PCG32 streams + counter-based normal noise
@@ -74,7 +75,13 @@ The build embeds the current Git SHA (with a `-dirty` marker when the `gnc/` tre
 
 # perfect sensors (still through the navigation filter)
 .\gnc\build\Release\gnc_ascent_demo.exe --nav --perfect-sensors --world-case 0
+
+# spectral insertion law (stages 1-2 classical, stage 3 three-phase Ipopt OCP)
+.\gnc\build\Release\gnc_ascent_demo.exe --guidance spectral
+.\gnc\build\Release\gnc_ascent_demo.exe --nav --world-case 0 --guidance spectral
 ```
+
+Spectral runs need the Ipopt/MUMPS runtime DLL directory on `PATH` (for example `$env:LOCALAPPDATA\simlab-deps\ipopt\env\Library\bin`). Nominal spectral result: perigee ~225.9 km, apogee ~269.0 km, one Ipopt solve (Solved_To_Acceptable_Level, ~0.7 s), final stage-3 propellant ~12.49 kg, no classical fallback. The solver adapts in closed loop via burn-1 apogee feedback and a burn-2 solve at actual apogee when the planned second burn is non-trivial.
 
 Nominal ideal-navigation result for the notional vehicle in this revision: perigee **227.51 km**, apogee **304.79 km**, eccentricity **0.0058**, inclination error **0.0000 deg**, payload separated at **750.6 s**, final stage-3 propellant **11.53 kg**, RCS propellant **7.95 kg**. The target set is perigee >= 220 km, apogee within 300 +/- 80 km, and inclination within **2.0 deg** of the equatorial target plane. A 1024-case dispersed campaign reaches this set in **1009 cases (98.5%, Wilson 95% CI 97.6%-99.1%)** at about 16 cases/s on 8 threads. All 15 failures are late low-energy third-stage cases that exhaust propellant before reaching the insertion box.
 
@@ -88,6 +95,10 @@ Nominal ideal-navigation result for the notional vehicle in this revision: perig
 # paired perfect-sensor comparison uses the same master seed and case indices
 .\gnc\build\Release\gnc_mc_demo.exe --cases 512 --workers 8 --seed 20261225 --perfect-sensors `
   --out sim_archive\gnc\runs\mc_classical_perfect_sensors_512
+
+# spectral insertion guidance (hybrid; Ipopt/MUMPS runtime on PATH); ~230 s for 64 cases on 8 workers
+.\gnc\build\Release\gnc_mc_demo.exe --cases 64 --workers 8 --seed 20261225 --guidance spectral `
+  --out sim_archive\gnc\runs\mc_spectral_insertion_64
 
 # analyze with the repository Python environment
 .\.venv\Scripts\python.exe -m gnc.tools.analyze_mc --run-dir sim_archive\gnc\runs\mc_classical_1024
@@ -128,6 +139,7 @@ See `docs/STATUS.md` for the complete list. The most important are:
 - classical guidance is a corridor + two-burn baseline, not yet a tuned, handoff-optimised Lambert/PEG comparator; the Lambert solver is implemented and unit-tested but not yet used for terminal insertion;
 - no spectral guidance implementation yet;
 - aero/propulsion/actuator models are simplified (no finite tail-off, servo lag, MIB/PWM, or RCS translation disturbance);
-- the 1024-case baseline success rate is 98.5%; all 15 failures are low-energy third-stage cases exhausting propellant, with a late-burn apogee runaway mode that needs a dedicated low-energy insertion law;
+- the spectral law currently covers stage-3 insertion only (stages 1-2 remain classical); its first 64-case hybrid campaign scored 90.6% vs 98.4% classical, with 29/87 solve failures and fallback in 14 cases. Full-ascent spectral guidance, solver robustness/warm-starting, and deterministic solver timing headroom are next;
+- the classical 1024-case baseline success rate is 98.5%; all 15 failures are low-energy third-stage cases exhausting propellant, with a late-burn apogee runaway mode that needs a dedicated low-energy insertion law;
 - truth integration is adaptive within each 20 ms control interval (DOPRI5 + dense output) rather than stepping freely across multiple command intervals; event transitions are still dispatched at control-tick boundaries;
-- no fault-injection campaigns, resume/shards, inclined/RAAN target scenarios, or spectral guidance yet; Ipopt/MUMPS is linked and smoke-tested but not yet called by a spectral transcription.
+- no fault-injection campaigns, resume/shards, inclined/RAAN target scenarios, or full-ascent spectral guidance yet; Ipopt/MUMPS is linked and now called by the stage-3 spectral insertion law.

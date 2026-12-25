@@ -10,7 +10,7 @@
 
 namespace simlab::gnc {
 
-enum class GuidanceLaw { Classical, SpectralPlaceholder };
+enum class GuidanceLaw { Classical, Spectral };
 
 struct Scenario {
     std::string id = "equatorial_leo_220x300";
@@ -103,6 +103,16 @@ struct SimResult {
     double adaptive_max_step = 0.0;
     int nav_reset_count = 0;
     std::string integrator = "dopri5_adaptive";
+    long long spectral_attempts = 0;
+    long long spectral_successes = 0;
+    long long spectral_failures = 0;
+    long long spectral_fallback_commands = 0;
+    long long spectral_fallback_after_valid_plan = 0;
+    double spectral_total_solve_ms = 0.0;
+    double spectral_max_solve_ms = 0.0;
+    double spectral_last_terminal_violation = 0.0;
+    double spectral_final_mass_kg = 0.0;
+    std::string spectral_last_status;
     std::vector<EventRecord> events;
     std::vector<TraceSample> trace;
 };

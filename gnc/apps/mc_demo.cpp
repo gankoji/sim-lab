@@ -21,6 +21,7 @@ int main(int argc, char** argv) {
     std::uint64_t seed = 20261225ULL;
     bool perfect_sensors = false;
     double stress_factor = 1.0;
+    GuidanceLaw law = GuidanceLaw::Classical;
     std::string out_dir;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -30,9 +31,13 @@ int main(int argc, char** argv) {
         else if (a == "--out" && i + 1 < argc) out_dir = argv[++i];
         else if (a == "--perfect-sensors") perfect_sensors = true;
         else if (a == "--stress-factor" && i + 1 < argc) stress_factor = std::atof(argv[++i]);
+        else if (a == "--guidance" && i + 1 < argc) {
+            const std::string g = argv[++i];
+            law = (g == "spectral") ? GuidanceLaw::Spectral : GuidanceLaw::Classical;
+        }
     }
     if (stress_factor != 1.0) unc = scale_uncertainty(unc, stress_factor);
-    const MonteCarloResultSet set = run_monte_carlo(sc, v, unc, cases, seed, workers, GuidanceLaw::Classical, perfect_sensors);
+    const MonteCarloResultSet set = run_monte_carlo(sc, v, unc, cases, seed, workers, law, perfect_sensors);
     int ok = 0, orbit = 0, sep = 0, exhausted = 0, crashed = 0;
     double min_peri = 1e30, max_peri = -1e30, sum_peri = 0.0, min_apo = 1e30, max_apo = -1e30;
     for (const auto& r : set.runs) {
@@ -89,7 +94,7 @@ int main(int argc, char** argv) {
            << "  \"cpp_standard\": " << __cplusplus << ",\n"
            << "  \"hardware_concurrency\": " << std::thread::hardware_concurrency() << ",\n"
            << "  \"scenario\": \"" << sc.id << "\",\n"
-           << "  \"guidance\": \"classical_staged\",\n"
+           << "  \"guidance\": \"" << (law == GuidanceLaw::Spectral ? "spectral_insertion_stage3" : "classical_staged") << "\",\n"
            << "  \"vehicle\": \"notional_small_launcher_v1\",\n"
            << "  \"vehicle_glow_kg\": " << 1386.0 << ",\n"
            << "  \"target_perigee_alt_km\": " << sc.guidance.target_perigee_alt / 1000.0 << ",\n"

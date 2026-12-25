@@ -210,6 +210,23 @@ int main() {
         check(a.rhs_evals == b.rhs_evals && a.perigee_alt == b.perigee_alt && a.max_nav_pos_error == b.max_nav_pos_error,
               "single-case replay is bitwise deterministic");
     }
+#ifdef GNC_HAS_IPOPT
+    // Closed-loop spectral insertion guidance (stages 1-2 classical corridor, stage 3
+    // multi-phase pseudospectral OCP through Ipopt/MUMPS).
+    {
+        Scenario sc;
+        const VehicleSpec v = VehicleSpec::notional_small_launcher();
+        WorldParams w;  // ideal navigation, nominal world
+        w.use_navigation = false;
+        const SimResult r = simulate(sc, v, w, 1, 0, GuidanceLaw::Spectral);
+        check(r.success, "spectral guidance reaches target orbit");
+        check(r.payload_separated, "spectral mission separates payload");
+        check(r.spectral_attempts >= 1 && r.spectral_successes >= 1, "spectral Ipopt solve succeeds");
+        check(r.spectral_fallback_commands == 0, "spectral nominal run needs no classical fallback");
+        check(r.perigee_alt > 220.0e3 && r.apogee_alt > 220.0e3 && r.apogee_alt < 380.0e3, "spectral orbit inside target box");
+        check(std::abs(r.inclination_error_deg) < 2.0, "spectral plane inside tolerance");
+    }
+#endif
     // Monte Carlo outcomes do not depend on worker count.
     {
         Scenario sc;
